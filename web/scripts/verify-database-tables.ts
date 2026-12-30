@@ -638,24 +638,26 @@ try {
         .waitFor()
       assert((await query(shop, '訂單')).total === 2, 'nothing of the half that was right')
       const plus = (p: FrameLocator) => p.getByRole('row', { name: /抹茶/ }).getByRole('button', { name: '加一' })
-      // 小安 presses in one page; the other has read the row, but hears of it only after it has seen the change.
-      // Both count to the same number, which the server takes for nothing new.
+      // Both count from what they show to the same number. The write of one is on its way while the other's lands.
       let release = () => {}
-      const seen = new Promise<void>((r) => {
+      const landed = new Promise<void>((r) => {
         release = r
       })
       let held = false
-      await tabs[1].route('**/_aina/api/database.query', async (route) => {
-        if (held || !route.request().postData()?.includes('rowIds')) return route.continue()
+      await tabs[1].route('**/_aina/api/database.write_rows', async (route) => {
+        if (held) return route.continue()
         held = true
-        const response = await route.fetch()
-        await seen
-        await route.fulfill({ response })
+        await landed
+        await route.continue()
       })
       await plus(two).click()
-      await until('the row read', async () => held)
-      await plus(one).click()
+      await until('the write on its way', async () => held)
       await two.getByRole('cell', { name: /^3/ }).waitFor()
+      await plus(one).click()
+      await until('the other counted', async () => {
+        const { rows } = await query(shop, '明細')
+        return rows.some((r) => r.cells.品項 === '抹茶' && r.cells.數量 === 3)
+      })
       release()
       await until('both counted', async () => {
         const { rows } = await query(shop, '明細')

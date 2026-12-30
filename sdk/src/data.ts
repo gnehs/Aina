@@ -3,7 +3,7 @@
  * (backend.ts). Only how a call gets to Aina differs.
  */
 import { ApiError, toAinaError } from './api-error'
-import { type Call, createBasis } from './basis'
+import { type Basis, type Call, createBasis, type Written } from './basis'
 import { text } from './text'
 import type {
   BackendData,
@@ -14,6 +14,7 @@ import type {
   NodeId,
   QueryOptions,
   QueryResult,
+  Row,
   TableWrite,
   WriteOptions,
 } from './types'
@@ -42,8 +43,30 @@ export const resultOf = ({ title, table, columns, rows, total }: QueryResult): Q
   return { title, table, columns, rows, total }
 }
 
-export function createData(call: Call) {
-  const basis = createBasis(call)
+export type RowsWrite<T> = {
+  readonly nodeId: NodeId
+  readonly parts: readonly (TableWrite & { readonly table?: string | undefined })[]
+  send(basis: number, parts: RowsWrite<T>['parts']): Promise<Written<T>>
+  /** The tables the answer says were written to. */
+  tables(value: T): readonly string[]
+  /** What the writer went by, when that is not all the page has seen. It has its turn with the row already. */
+  readonly from?: number
+}
+/** What is done around writing rows: a page shows them at once (writes.ts), the program of a server just writes. */
+export type Around = {
+  write<T>(write: RowsWrite<T>): Promise<{ readonly value: T; readonly rev: number | null }>
+  /** The row as the page shows it, if that is all there is to know of it, and the clock it is of. */
+  known(at: Place, rowId: string): { readonly cells: Row['cells']; readonly basis: number } | null
+  /** Work on the same row one after another. */
+  inTurn<T>(rowIds: readonly string[], work: () => Promise<T>): Promise<T>
+}
+const plainly = ({ writeAtBasis }: Basis): Around => ({
+  write: ({ parts, send, from }) => writeAtBasis((basis) => send(basis, parts), from),
+  known: () => null,
+  inTurn: (_, work) => work(),
+})
+
+export function createData(call: Call, basis = createBasis(call), around = plainly(basis)) {
   const { seen, writeAtBasis, sawSheet, writeSheetAt } = basis
 
   const idsOf = ({ rows }: { readonly rows: readonly { readonly rowId: string }[] }) => ({
@@ -59,8 +82,21 @@ export function createData(call: Call) {
   function table(nodeId: NodeId, name?: string): BackendTable {
     const at: Place = { nodeId, ...(name === undefined ? {} : { table: name }) }
     const send = ({ rows, deletes, addOptions }: TableWrite & WriteOptions, from?: number) =>
-      writeAtBasis((basis) => call('database.write_rows', { ...at, basis, rows, deletes, addOptions }), from)
+      around.write({
+        nodeId,
+        parts: [{ table: name, rows, deletes }],
+        send: (basis, [part]) =>
+          call('database.write_rows', { ...at, basis, rows: part?.rows, deletes: part?.deletes, addOptions }),
+        tables: ({ tableId }) => [tableId],
+        ...(from !== undefined && { from }),
+      })
     const write = async (change: TableWrite & WriteOptions) => idsOf((await send(change)).value)
+    async function readRow(rowId: string) {
+      const { rows, basis } = await read(at, { rowIds: [rowId] })
+      if (!rows[0]) throw new ApiError({ code: 'not_found', message: text.rowDeleted })
+      // Another read of the page can have come back before this one and be newer than the row it is about.
+      return { cells: rows[0].cells, basis }
+    }
     return {
       query: async (options = {}) => resultOf(await read(at, options)),
       write,
@@ -78,27 +114,32 @@ export function createData(call: Call) {
       async remove(rowId) {
         await write({ deletes: [rowId] })
       },
-      async change(rowId, edit) {
-        let unchanged: string | null = null
-        for (let left = 3; left > 0; left--) {
-          // Another read of the page can have come back before this one and be newer than the row it is about.
-          const { rows, basis } = await read(at, { rowIds: [rowId] })
-          const row = rows[0]
-          if (!row) throw new ApiError({ code: 'not_found', message: text.rowDeleted })
-          const now = JSON.stringify(row.cells)
-          if (now === unchanged) return
-          const cells = edit(row.cells)
-          if (!cells) return
-          try {
-            if ((await send({ rows: [{ rowId, cells }] }, basis)).changed) return
-            // It says this already. Either it did before, or someone else counted to the same number meanwhile.
-            unchanged = now
-          } catch (e) {
-            if (toAinaError(e).code !== 'conflict') throw e
+      change: (rowId, edit) =>
+        around.inTurn([rowId], async () => {
+          let unchanged: string | null = null
+          // What the page shows already costs no reading, and is not one of the three tries.
+          let shown = around.known(at, rowId)
+          for (let left = 3; left > 0; ) {
+            if (!shown) left--
+            const guess = shown !== null
+            const { cells: had, basis } = shown ?? (await readRow(rowId))
+            shown = null
+            const now = JSON.stringify(had)
+            if (now === unchanged) return
+            const cells = edit(had)
+            // Nobody checks an answer that is not written, so that nothing is to be done is only true of the row as it is.
+            if (!cells && guess) continue
+            if (!cells) return
+            try {
+              if ((await send({ rows: [{ rowId, cells }] }, basis)).rev !== null) return
+              // It says this already. Either it did before, or someone else counted to the same number meanwhile.
+              unchanged = now
+            } catch (e) {
+              if (toAinaError(e).code !== 'conflict') throw e
+            }
           }
-        }
-        throw new ApiError({ code: 'conflict', message: text.rowBusy })
-      },
+          throw new ApiError({ code: 'conflict', message: text.rowBusy })
+        }),
     }
   }
 
@@ -119,9 +160,12 @@ export function createData(call: Call) {
         }))
       },
       async writeTables(writes, { addOptions } = {}) {
-        const { value } = await writeAtBasis((basis) =>
-          call('database.write_tables', { nodeId, basis, writes, addOptions }),
-        )
+        const { value } = await around.write({
+          nodeId,
+          parts: writes,
+          send: (basis, parts) => call('database.write_tables', { nodeId, basis, writes: [...parts], addOptions }),
+          tables: ({ tables }) => tables.map((t) => t.tableId),
+        })
         return value.tables.map(idsOf)
       },
     }

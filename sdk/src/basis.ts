@@ -11,7 +11,7 @@ export type Call = <A extends Name>(
 /** `ifThere` may be deleted or out of reach, and is null then. Any of `nodeIds` that is fails the call. */
 export type Watched = { readonly nodeIds?: readonly NodeId[]; readonly ifThere?: readonly NodeId[] }
 
-type Written<T> = { value: T; change?: ChangeReceipt }
+export type Written<T> = { value: T; change?: ChangeReceipt }
 
 /** As many as sheet.edit_range takes. */
 const ownKept = 1000
@@ -42,7 +42,8 @@ export function createBasis(call: Call) {
     const { value, change } = await write(from)
     // Nobody wrote in between, so this page has now seen everything up to its own write.
     if (change && change.rev === from + 1) seen(change.rev)
-    return { value, changed: change !== undefined }
+    // null: everything was so already.
+    return { value, rev: change?.rev ?? null }
   }
 
   const lines = new Map<string, Promise<unknown>>()
@@ -77,5 +78,6 @@ export function createBasis(call: Call) {
       return value
     })
 
-  return { versions, seen, writeAtBasis, inLine, sawSheet, writeSheetAt }
+  return { versions, seen, now: () => basis, writeAtBasis, inLine, sawSheet, writeSheetAt }
 }
+export type Basis = ReturnType<typeof createBasis>

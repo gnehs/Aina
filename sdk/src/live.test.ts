@@ -24,13 +24,25 @@ beforeAll(async () => {
   sdk = page.sdk
   trips = page.ids.trips ?? ''
   places = page.ids.places ?? ''
-  theirs = async (nodeId, rows) => void (await page.person.write('database.write_rows', { nodeId, rows }))
+  theirs = async (nodeId, rows) =>
+    void (await page.person.write('database.write_rows', { nodeId, ...(nodeId === trips && { table: '行程' }), rows }))
   await page.person.write('database.change_schema', {
     nodeId: trips,
     ops: [
       { op: 'add', name: '完成', type: 'bool' },
       { op: 'add', name: '數量', type: 'number' },
       { op: 'add', name: '地點', type: 'relation', database: places },
+      { op: 'add', name: '網址', type: 'url' },
+      { op: 'add', name: '狀態', type: 'select', options: ['想去', '去過'] },
+      { op: 'add', name: '標籤', type: 'multi', options: ['古蹟', '吃的'] },
+      { op: 'add', name: '照片', type: 'file' },
+    ],
+  })
+  await page.person.write('database.change_tables', {
+    nodeId: trips,
+    ops: [
+      { op: 'rename', table: '資料表 1', name: '行程' },
+      { op: 'add', name: '備忘' },
     ],
   })
 })
@@ -77,9 +89,9 @@ function show(options: QueryOptions = {}, nodeId = trips) {
     },
   }
 }
-/** What a part of a page has to show before anything it asks could be answered. */
-const Total = ({ of }: { of: QueryOptions }) =>
-  createElement('p', null, sdk.useRows(trips, of).data?.total ?? 'nothing')
+/** What a hook has to say before anything it asks could be answered. */
+const Once = ({ use }: { use: () => unknown }) => String(use())
+const atFirst = (use: () => unknown): string => renderToString(createElement(Once, { use }))
 /** Every test asks something nobody asked before it. */
 let n = 0
 const fresh = (): QueryOptions => ({ limit: 500 - n++ })
@@ -105,7 +117,7 @@ describe('a question', () => {
     const options = fresh()
     const first = await show(options).ready()
     first.stop()
-    expect(renderToString(createElement(Total, { of: options }))).toBe(`<p>${first.last()?.total}</p>`)
+    expect(atFirst(() => sdk.useRows(trips, options).data?.total)).toBe(String(first.last()?.total))
     await theirs(trips, [{ cells: { 名稱: '不在時加的' } }])
     page.asked.length = 0
     const back = await show(options).ready()
@@ -241,5 +253,313 @@ describe('a page that is left open', () => {
       await until(() => linked().join() === names.join())
     }
     expect(part.errors).toEqual([])
+  })
+})
+
+/** Holds up every request of that kind until it is let go: before the server has it, or its answer. */
+function hold(what: string, when: 'before' | 'after' = 'before') {
+  const { promise, resolve } = Promise.withResolvers<void>()
+  let held = 0
+  page.way[when] = (asked) => {
+    if (asked !== what) return
+    held++
+    return promise
+  }
+  return {
+    held: () => held,
+    release() {
+      page.way[when] = null
+      resolve()
+    },
+  }
+}
+const writing = 'api/database.write_rows'
+const outcome = (work: Promise<unknown>) =>
+  work.then(
+    () => 'written',
+    (e: AinaError) => e.code,
+  )
+const rowOf = async (rowId: string) => (await sdk.database(trips).query({ rowIds: [rowId] })).rows[0]?.cells
+
+describe('what the page writes', () => {
+  const table = () => sdk.database(trips)
+  const cellsIn = (part: ReturnType<typeof show>, rowId: string) =>
+    part.last()?.rows.find((r) => r.rowId === rowId)?.cells
+
+  test('is shown before the answer, and read once after it however it is asked for', async () => {
+    const rowId = await table().insert({ 名稱: '打勾' })
+    const options = fresh()
+    const part = await show(options).ready()
+    let refresh = () => {}
+    atFirst(() => {
+      refresh = sdk.useRows(trips, options).refresh
+    })
+    const way = hold(writing)
+    page.asked.length = 0
+    const done = table()
+      .update(rowId, { 完成: true, 數量: 3 })
+      .then(() => refresh())
+    await until(() => cellsIn(part, rowId)?.完成 === true)
+    expect([way.held(), cellsIn(part, rowId)]).toEqual([1, { 名稱: '打勾', 完成: true, 數量: 3 }])
+    way.release()
+    await done
+    await quiet()
+    expect(page.asked).toEqual([writing, 'api/database.query'])
+    // Told of it once: what was read says the same as what was shown.
+    expect(part.seen.length).toBe(2)
+    page.asked.length = 0
+    page.show(true)
+    await quiet()
+    expect(page.asked).toEqual(['api/apps.versions'])
+  })
+
+  test('goes back to what it was when it is refused, and what someone else wrote stays', async () => {
+    const rowId = await table().insert({ 名稱: '清水寺' })
+    const part = await show(fresh()).ready()
+    await theirs(trips, [{ rowId, cells: { 名稱: '嵐山' } }])
+    const done = outcome(table().update(rowId, { 名稱: '蓋掉' }))
+    await until(() => cellsIn(part, rowId)?.名稱 === '蓋掉')
+    expect(await done).toBe('conflict')
+    expect(cellsIn(part, rowId)?.名稱).toBe('清水寺')
+    page.show(true)
+    await until(() => cellsIn(part, rowId)?.名稱 === '嵐山')
+    expect((await rowOf(rowId))?.名稱).toBe('嵐山')
+  })
+
+  test('does not overwrite what someone else changed while an older answer is shown again', async () => {
+    const rowId = await table().insert({ 名稱: '清水寺', 數量: 1 })
+    const options = fresh()
+    const first = await show(options).ready()
+    first.stop()
+    await theirs(trips, [{ rowId, cells: { 名稱: '嵐山', 數量: 10 } }])
+    // The page has seen everything up to now, but not this.
+    await sdk.database(places).query()
+    const way = hold('api/apps.versions', 'after')
+    const back = await show(options).ready()
+    expect(cellsIn(back, rowId)?.名稱).toBe('清水寺')
+    expect(await outcome(table().update(rowId, { 名稱: '蓋掉' }))).toBe('conflict')
+    // Counting goes on from what is there.
+    await table().change(rowId, (c) => ({ 數量: Number(c.數量) + 1 }))
+    way.release()
+    expect(await rowOf(rowId)).toEqual({ 名稱: '嵐山', 數量: 11 })
+  })
+
+  test('nor what someone changed while it waited for its turn', async () => {
+    const rowId = await table().insert({ 名稱: '清水寺', 數量: 1 })
+    await table().query({ rowIds: [rowId] })
+    const way = hold(writing, 'after')
+    const one = outcome(table().update(rowId, { 數量: 2 }))
+    const two = outcome(table().update(rowId, { 名稱: '蓋掉' }))
+    await until(() => way.held() === 1)
+    await theirs(trips, [{ rowId, cells: { 名稱: '嵐山' } }])
+    await sdk.database(places).query()
+    way.release()
+    expect([await one, await two]).toEqual(['written', 'conflict'])
+    expect(await rowOf(rowId)).toEqual({ 名稱: '嵐山', 數量: 2 })
+  })
+
+  test('all lands, in the order it was asked for, also while others write something else', async () => {
+    const rowId = await table().insert({ 名稱: '一' })
+    const part = await show(fresh()).ready()
+    page.way.before = async (what) => {
+      if (what === writing) await theirs(places, [{ cells: { 名稱: '別的' } }])
+    }
+    const all = ['二', '三', '四'].map((名稱) => outcome(table().update(rowId, { 名稱 })))
+    await until(() => cellsIn(part, rowId)?.名稱 === '四')
+    expect(await Promise.all(all)).toEqual(['written', 'written', 'written'])
+    page.way.before = null
+    await quiet()
+    // Never back to one of those before.
+    expect(part.seen.map((r) => r.rows.find((x) => x.rowId === rowId)?.cells.名稱)).toEqual(['一', '二', '三', '四'])
+    expect((await rowOf(rowId))?.名稱).toBe('四')
+    const added = await table().insert({ 名稱: '新的' })
+    expect(await outcome(table().update(added, { 名稱: '剛加就改' }))).toBe('written')
+  })
+
+  test('is one row from the first moment when it is new, and none any more when it is taken away', async () => {
+    const [part, sorted, filtered, paged] = await Promise.all([
+      show(fresh()).ready(),
+      show({ ...fresh(), sort: [{ column: '名稱', direction: 'desc' }] }).ready(),
+      show({ ...fresh(), filter: [{ column: '名稱', op: 'contains', value: '新來的' }] }).ready(),
+      show({ limit: 1 }).ready(),
+    ])
+    const before = part.last()?.total ?? 0
+    const way = hold(writing)
+    const done = table().insert({ 名稱: '新來的', 完成: false })
+    await until(() => part.names().at(-1) === '新來的')
+    const shown = part.last()?.rows.at(-1)
+    expect(shown?.cells).toEqual({ 名稱: '新來的' })
+    expect([part, sorted, paged].map((p) => p.last()?.total)).toEqual([before + 1, before + 1, before + 1])
+    expect([sorted.names().includes('新來的'), filtered.names(), paged.last()?.rows.length]).toEqual([false, [], 1])
+    way.release()
+    const rowId = await done
+    await until(() => filtered.names().length === 1 && sorted.names().includes('新來的'))
+    expect(rowId).toBe(shown?.rowId ?? '')
+    expect(part.seen.length).toBe(2)
+    expect(part.names().filter((x) => x === '新來的').length).toBe(1)
+
+    const again = hold(writing)
+    const gone = table().remove(rowId)
+    await until(() => [part, sorted, filtered].every((p) => !p.names().includes('新來的')))
+    expect(filtered.last()?.total).toBe(0)
+    again.release()
+    await gone
+    await quiet()
+    expect([part.last()?.total, part.seen.length]).toEqual([before, 3])
+  })
+
+  test('is shown only as it will be read, whatever it is', async () => {
+    await theirs(places, [{ cells: { 名稱: '鴨川' } }])
+    const part = await show(fresh()).ready()
+    const tries: Cells[] = [
+      ...['字', ' 前後 ', '', '  '].map((v) => ({ 名稱: v })),
+      ...[1, 0, -0, 1.5, '12', null].map((v) => ({ 數量: v })),
+      ...[true, false, null, '是'].map((v) => ({ 完成: v })),
+      ...['2026-04-01', '2026-04-01T09:30', '2026/4/1', ''].map((v) => ({ 日期: v })),
+      ...['https://example.com/a?b=1', 'example.com', ' https://example.com '].map((v) => ({ 網址: v })),
+      ...['想去', ' 去過 ', ''].map((v) => ({ 狀態: v })),
+      ...[['吃的', '古蹟', '吃的'], ['古蹟'], [], '吃的'].map((v) => ({ 標籤: v })),
+      { 地點: ['鴨川'] },
+      { 日期: '2026-04-02', 名稱: '順序不同', 完成: true },
+    ]
+    for (const cells of tries) {
+      const seen = part.seen.length
+      const way = hold(writing)
+      const done = table().insert(cells)
+      await until(() => part.seen.length > seen)
+      const shown = part.last()?.rows.at(-1)
+      way.release()
+      const rowId = await done
+      const read = await rowOf(rowId)
+      expect(rowId).toBe(shown?.rowId ?? '')
+      for (const [name, value] of Object.entries(shown?.cells ?? {}))
+        expect([cells, read?.[name]]).toEqual([cells, value])
+      // And back to nothing in place, from what it is.
+      const cleared = Object.fromEntries(Object.keys(cells).map((name) => [name, null]))
+      await table().update(rowId, cleared)
+      await until(() => Object.keys(cellsIn(part, rowId) ?? { x: 1 }).length === 0)
+    }
+  })
+
+  test('to several tables is shown in each, and what it cannot have changed is not read again', async () => {
+    const memos = { database: trips, table: '備忘' }
+    const main = await show(fresh()).ready()
+    const seen: QueryResult[] = []
+    const options = fresh()
+    stops.push(
+      table()
+        .table('備忘')
+        .watch(options, (r) => seen.push(r)),
+    )
+    await until(() => seen.length === 1)
+    page.show(true)
+    await quiet()
+    page.asked.length = 0
+    await table().writeTables([{ table: '備忘', rows: [{ cells: { 名稱: '帶傘' } }] }])
+    await quiet()
+    expect(seen.at(-1)?.rows.map((r) => r.cells.名稱)).toEqual(['帶傘'])
+    expect(atFirst(() => sdk.useRows(memos, options).data?.total)).toBe('1')
+    // The first table links to another, which may lead anywhere. Its own notes link to nothing.
+    page.asked.length = 0
+    await table().insert({ 名稱: '只有這張' })
+    await quiet()
+    expect(page.asked).toEqual([writing, 'api/database.query'])
+    expect([seen.length, main.names().at(-1)]).toEqual([2, '只有這張'])
+    page.asked.length = 0
+    page.show(true)
+    await quiet()
+    expect(page.asked).toEqual(['api/apps.versions'])
+  })
+
+  test('from what is there now asks nothing it knows, and counts right whoever counts along', async () => {
+    const rowId = await table().insert({ 名稱: '次數', 數量: 1 })
+    const part = await show(fresh()).ready()
+    await quiet()
+    const more = () => table().change(rowId, (c) => ({ 數量: Number(c.數量) + 1 }))
+    page.asked.length = 0
+    const one = more()
+    await until(() => cellsIn(part, rowId)?.數量 === 2)
+    await one
+    expect(page.asked).toEqual([writing])
+    // Its own write is known of, so what follows is no conflict, though others wrote something in between.
+    await theirs(places, [{ cells: { 名稱: '別的' } }])
+    await quiet()
+    await more()
+    expect(await outcome(table().update(rowId, { 完成: true }))).toBe('written')
+    await Promise.all([more(), more(), more()])
+    expect(await rowOf(rowId)).toEqual({ 名稱: '次數', 完成: true, 數量: 6 })
+    await quiet()
+    await theirs(trips, [{ rowId, cells: { 數量: 100 } }])
+    await more()
+    expect((await rowOf(rowId))?.數量).toBe(101)
+    // Both to the same number.
+    await quiet()
+    page.show(true)
+    await until(() => cellsIn(part, rowId)?.數量 === 101)
+    const way = hold(writing)
+    const last = more()
+    await until(() => way.held() === 1)
+    await theirs(trips, [{ rowId, cells: { 數量: 102 } }])
+    way.release()
+    await last
+    expect((await rowOf(rowId))?.數量).toBe(103)
+    // Whether there is anything to do is not told by what may be out of date.
+    await quiet()
+    await theirs(trips, [{ rowId, cells: { 完成: null } }])
+    await table().change(rowId, (c) => (c.完成 ? null : { 完成: true }))
+    expect((await rowOf(rowId))?.完成).toBe(true)
+  })
+
+  test('is told of once by watch(), at once, and what is out of sight is not kept', async () => {
+    const left = fresh()
+    ;(await show(left).ready()).stop()
+    let told = 0
+    stops.push(sdk.watch([trips], () => told++))
+    await until(() => looks() > 0)
+    await quiet()
+    await table().insert({ 名稱: '自己寫的' })
+    expect(told).toBe(1)
+    for (let i = 0; i < 2; i++) {
+      page.show(true)
+      await quiet()
+    }
+    expect(told).toBe(1)
+    expect(atFirst(() => sdk.useRows(trips, left).data)).toBe('null')
+  })
+})
+
+describe('files the page renames or removes', () => {
+  const shown = () =>
+    atFirst(() =>
+      sdk
+        .useFiles()
+        .data?.files.map((f) => f.name)
+        .sort()
+        .join(),
+    )
+
+  test('are shown so at once, and put back when that is refused', async () => {
+    const [a, b] = [await page.upload('甲.txt'), await page.upload('乙.txt')]
+    expect(shown()).toBe('undefined')
+    const { filesOf, lists } = await import('./files')
+    stops.push(lists.subscribe(filesOf({}), { has: null, onData: () => undefined, onError: () => undefined }))
+    await until(() => shown() === '乙.txt,甲.txt')
+    const way = hold('api/files.rename')
+    const done = sdk.files.rename(a, '丙.txt')
+    await until(() => shown().includes('丙.txt'))
+    way.release()
+    await done
+    await quiet()
+    expect(shown()).toContain('丙.txt')
+
+    await page.person.write('files.rename', { fileId: b, name: '人改的.txt' })
+    const refused = outcome(sdk.files.remove([a, b]))
+    await until(() => shown() === '')
+    expect(await refused).toBe('conflict')
+    expect(shown()).toContain('乙.txt')
+    page.show(true)
+    await until(() => shown().includes('人改的.txt'))
+    await sdk.files.remove([a, b])
+    expect(shown()).toBe('')
   })
 })

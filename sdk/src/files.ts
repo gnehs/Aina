@@ -38,16 +38,40 @@ const sawAll = (files: readonly FileInfo[], at: number) => {
 const { inLine, versions } = page.basis
 const now = async () => (await versions({})).basis
 
-async function write<T>(ids: readonly string[], sent: Promise<{ value: T; change?: ChangeReceipt }>): Promise<T> {
+/** When it was done: null if everything was so already. */
+async function write<T>(ids: readonly string[], sent: Promise<{ value: T; change?: ChangeReceipt }>) {
   const { value, change } = await sent
   if (change) for (const id of ids) saw(id, change.rev)
-  return value
+  return { value, rev: change?.rev ?? null }
 }
 
 type Files = { readonly files: FileInfo[]; readonly total: number }
-const shelf = createShelf<Files>(poll)
-/** This page changed them. */
-const changed = shelf.refreshAll
+export const lists = createShelf<Files, ListOptions>(poll)
+/**
+ * The newest clock a change asked for now may go by. A list that is back on the screen may be older than other looks
+ * at the same files, and nobody has checked it yet: then it is that list's.
+ */
+const newest = () =>
+  Math.min(
+    ...lists
+      .shown()
+      .filter((e) => !e.checked)
+      .map((e) => e.basis),
+  )
+
+/** Shows a change before it is done, and reads the lists again after it, or takes it back. */
+async function atOnce<T>(onTop: (said: Files) => Files, work: () => Promise<{ value: T; rev: number | null }>) {
+  const settle = lists.pend(null, onTop)
+  try {
+    const { value, rev } = await work()
+    settle(rev)
+    if (rev !== null) lists.refreshAll(rev)
+    return value
+  } catch (e) {
+    settle(null)
+    throw e
+  }
+}
 
 export const pause = (ms: number, signal: AbortSignal | undefined) =>
   new Promise<void>((resolve, reject) => {
@@ -122,7 +146,7 @@ async function upload(file: Blob, options: UploadOptions = {}): Promise<FileInfo
   })
   if (change) saw(listed.id, change.rev)
   options.onProgress?.(file.size, file.size)
-  changed()
+  lists.refreshAll(change?.rev)
   return listed
 }
 
@@ -136,31 +160,47 @@ async function list(options: ListOptions = {}) {
 export const files: AppFiles = {
   list,
   upload,
-  async rename(fileId, name) {
-    const file = await inLine('files', async () => {
-      const basis = known.get(fileId) ?? (await now())
-      return write([fileId], call('files.rename', { basis, fileId, name }))
-    })
-    changed()
-    return file
+  rename(fileId, name) {
+    const most = newest()
+    return atOnce(
+      ({ files, total }) => ({ files: files.map((f) => (f.id === fileId ? { ...f, name } : f)), total }),
+      () =>
+        inLine('files', async () => {
+          const basis = Math.min(most, known.get(fileId) ?? (await now()))
+          return write([fileId], call('files.rename', { basis, fileId, name }))
+        }),
+    )
   },
-  async remove(ids) {
+  remove(ids) {
     const all = typeof ids === 'string' ? [ids] : [...ids]
-    await inLine('files', async () => {
-      const unseen = all.every((id) => known.has(id)) ? 0 : await now()
-      // Those seen at one time go together. A file this page has just kept is newer than its last look at the rest.
-      for (const [basis, fileIds] of Map.groupBy(all, (id) => known.get(id) ?? unseen)) {
-        await write(fileIds, call('files.delete', { basis, fileIds }))
-      }
-    })
-    changed()
+    const most = newest()
+    return atOnce(
+      ({ files, total }) => {
+        const left = files.filter((f) => !all.includes(f.id))
+        return { files: left, total: total - (files.length - left.length) }
+      },
+      () =>
+        inLine('files', async () => {
+          const unseen = all.every((id) => known.has(id)) ? 0 : await now()
+          let last: number | null = null
+          // Those seen at one time go together. A file this page has just kept is newer than its last look at the rest.
+          for (const [basis, fileIds] of Map.groupBy(all, (id) => Math.min(most, known.get(id) ?? unseen))) {
+            const { rev } = await write(fileIds, call('files.delete', { basis, fileIds }))
+            last = rev ?? last
+            // Those stay away even if the rest is refused.
+            if (rev !== null) lists.refreshAll(rev)
+          }
+          return { value: undefined, rev: last }
+        }),
+    )
   },
 }
 
-const filesOf = (options: ListOptions): Question<Files> => {
+export const filesOf = (options: ListOptions): Question<Files, ListOptions> => {
   const key = JSON.stringify(options)
   return {
     key,
+    asked: options,
     // Files belong to no node, and the server says for itself whether there is anything new.
     ofAll: true,
     nodes: () => [],
@@ -175,7 +215,10 @@ const filesOf = (options: ListOptions): Question<Files> => {
   }
 }
 
+/** Every list of the page. */
+const refresh = () => lists.refreshAll()
+
 export const useFiles = (options: ListOptions = {}): FilesState => ({
-  ...useAnswer<Files, Files>(shelf, filesOf(options)),
-  refresh: changed,
+  ...useAnswer<Files, ListOptions, Files>(lists, filesOf(options)),
+  refresh,
 })

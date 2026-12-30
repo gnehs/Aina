@@ -15,8 +15,8 @@ export type Watching = {
   /** Nodes that came up since the question was sent are not in the answer. null: deleted, or out of reach. */
   saw(look: Look): void
   failed(problem: unknown): void
-  /** This page itself wrote to a node, at `rev`. */
-  wrote(nodeId: NodeId, rev: number): void
+  /** This page itself wrote to a node, at `rev`. `tables`: to these of its tables and nothing else. */
+  wrote(nodeId: NodeId, rev: number, tables: readonly string[] | null): void
 }
 
 export function createPoll(versions: (ids: readonly NodeId[]) => Promise<Look>) {
@@ -75,9 +75,9 @@ export function createPoll(versions: (ids: readonly NodeId[]) => Promise<Look>) 
       all.add(w)
       return () => void all.delete(w)
     },
-    wrote(nodeId: NodeId, rev: number) {
+    wrote(nodeId: NodeId, rev: number, tables: readonly string[] | null = null) {
       reached(rev)
-      for (const w of [...all]) w.wrote(nodeId, rev)
+      for (const w of [...all]) w.wrote(nodeId, rev, tables)
     },
     /** Keeps it going until the function it returns is called: somebody is looking. */
     hold(): () => void {

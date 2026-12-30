@@ -25,9 +25,11 @@ export type Answer<T> = {
   /** null: still as it was at the clock the question named. */
   readonly value: T | null
 }
-export type Question<T> = {
+export type Question<T, A> = {
   /** Two with the same key are the same question. */
   readonly key: string
+  /** What is asked, for what is written meanwhile to be shown in the answer. */
+  readonly asked: A
   /** Which nodes the answer says something of. Without an answer: the ones it is asked of. */
   nodes(said: T | null): readonly NodeId[]
   ask(since: number | null): Promise<Answer<T>>
@@ -35,6 +37,15 @@ export type Question<T> = {
   shown(said: T): object
   /** Any change in the project may be one of this: files belong to no node. */
   readonly ofAll?: boolean
+  /** Whether a write to these tables of its nodes can have changed the answer. Without it: any can. */
+  isAbout?(said: T, tables: readonly string[]): boolean
+}
+/** A write of this page's own, shown on top of every answer from before it. `rev`: when it was done, once that is known. */
+type Pending<T, A> = {
+  /** null: of files. */
+  readonly nodeId: NodeId | null
+  onTop(said: T, asked: A): T
+  rev: number | null
 }
 /** Data comes as JSON: each reads a copy of its own, since an app may sort what it was given in place. */
 export type Subscriber = {
@@ -45,7 +56,7 @@ export type Subscriber = {
 }
 type Told = { readonly to: Subscriber; has: string | null; error: AinaError | null }
 
-class Entry<T> {
+class Entry<T, A> {
   said: T | null = null
   private json: string | null = null
   /** The clock `said` is of. */
@@ -71,8 +82,9 @@ class Entry<T> {
   private needs = 0
 
   constructor(
-    readonly question: Question<T>,
+    readonly question: Question<T, A>,
     private readonly poll: Poll,
+    private readonly pending: () => readonly Pending<T, A>[],
     private readonly drop: () => void,
   ) {
     this.goesBy()
@@ -100,6 +112,7 @@ class Entry<T> {
    * waits for a write and then asks to refresh means one reading.
    */
   read(clock = Number.POSITIVE_INFINITY) {
+    if (this.basis >= clock && this.error === null) return
     this.needs = Math.max(this.needs, clock)
     if (this.reading) return
     this.timer ??= setTimeout(() => void this.start())
@@ -173,6 +186,17 @@ class Entry<T> {
     }
   }
 
+  /** This page wrote to one of its nodes. false: nobody shows it, and it is out of date. */
+  wrote(rev: number, tables: readonly string[] | null): boolean {
+    const { said, question } = this
+    const other = said !== null && tables !== null && question.isAbout?.(said, tables) === false
+    // It was true up to that very write, and is after it.
+    if (other && this.basis >= rev - 1) this.basis = this.asked = Math.max(this.basis, rev)
+    else if (this.idle) return false
+    else this.read(rev)
+    return true
+  }
+
   /** The clock could not be asked. */
   lost(error: AinaError) {
     if (this.idle || !this.answered) return
@@ -182,10 +206,17 @@ class Entry<T> {
     this.fail(error)
   }
 
+  /** Whether that write is one this answer does not have yet. */
+  lacks = (p: Pending<T, A>) => (p.nodeId === null || this.isOf(p.nodeId)) && (p.rev === null || p.rev > this.basis)
+
   /** Those who show it are told, unless it says the same as before. */
   show() {
-    if (this.said === null) return
-    this.json = JSON.stringify(this.question.shown(this.said))
+    const { said, question } = this
+    if (said === null) return
+    const now = this.pending()
+      .filter(this.lacks)
+      .reduce<T>((on, p) => p.onTop(on, question.asked), said)
+    this.json = JSON.stringify(question.shown(now))
     for (const t of [...this.told]) this.tell(t)
   }
   private fail(error: AinaError) {
@@ -226,10 +257,11 @@ class Entry<T> {
 }
 
 /** All the questions of one kind. */
-export function createShelf<T>(poll: Poll) {
-  const entries = new Map<string, Entry<T>>()
+export function createShelf<T, A>(poll: Poll) {
+  const entries = new Map<string, Entry<T, A>>()
+  let pending: readonly Pending<T, A>[] = []
 
-  const each = (work: (e: Entry<T>) => void) => {
+  const each = (work: (e: Entry<T, A>) => void) => {
     for (const e of [...entries.values()]) work(e)
   }
   poll.join({
@@ -239,21 +271,24 @@ export function createShelf<T>(poll: Poll) {
       const error = toAinaError(problem)
       each((e) => e.lost(error))
     },
-    wrote: (nodeId, rev) =>
+    wrote: (nodeId, rev, tables) =>
       each((e) => {
-        if (!e.isOf(nodeId)) return
-        if (e.idle) entries.delete(e.question.key)
-        else e.read(rev)
+        if (e.isOf(nodeId) && !e.wrote(rev, tables)) entries.delete(e.question.key)
       }),
   })
 
-  function entryOf(question: Question<T>): Entry<T> {
+  function entryOf(question: Question<T, A>): Entry<T, A> {
     const { key } = question
     const had = entries.get(key)
     if (had) return had
-    const made: Entry<T> = new Entry(question, poll, () => {
-      if (entries.get(key) === made) entries.delete(key)
-    })
+    const made: Entry<T, A> = new Entry(
+      question,
+      poll,
+      () => pending,
+      () => {
+        if (entries.get(key) === made) entries.delete(key)
+      },
+    )
     entries.set(key, made)
     return made
   }
@@ -262,8 +297,28 @@ export function createShelf<T>(poll: Poll) {
     /** What there is to show before anything was asked. */
     peek: (key: string): string | null => entries.get(key)?.peek() ?? null,
     refresh: (key: string): void => entries.get(key)?.read(),
-    refreshAll: () => each((e) => (e.idle ? entries.delete(e.question.key) : e.read())),
-    subscribe(question: Question<T>, to: Subscriber): () => void {
+    /** Everything is read again, or at least up to `clock`. */
+    refreshAll: (clock?: number): void =>
+      each((e) => {
+        if (e.idle) entries.delete(e.question.key)
+        else e.read(clock)
+      }),
+    /** Those that somebody shows. */
+    shown: (): Entry<T, A>[] => [...entries.values()].filter((e) => !e.idle && e.said !== null),
+    /** Shows a write before it is done. The function it returns says how that went. */
+    pend(nodeId: NodeId | null, onTop: Pending<T, A>['onTop']): (rev: number | null) => void {
+      const mine: Pending<T, A> = { nodeId, onTop, rev: null }
+      const lacking = [...entries.values()]
+      pending = [...pending.filter((p) => p.rev === null || lacking.some((e) => e.lacks(p))), mine]
+      each((e) => e.show())
+      return (rev) => {
+        if (rev !== null) mine.rev = rev
+        // Refused, or nothing had to change.
+        else pending = pending.filter((p) => p !== mine)
+        each((e) => e.show())
+      }
+    },
+    subscribe(question: Question<T, A>, to: Subscriber): () => void {
       const { key } = question
       const entry = entryOf(question)
       const told = entry.add(to)
@@ -282,4 +337,4 @@ export function createShelf<T>(poll: Poll) {
     },
   }
 }
-export type Shelf<T> = ReturnType<typeof createShelf<T>>
+export type Shelf<T, A> = ReturnType<typeof createShelf<T, A>>

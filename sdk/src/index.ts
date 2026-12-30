@@ -4,7 +4,8 @@ import { files, useFiles } from './files'
 import { apiAddress, askBackend, fileAddress, mapAddress } from './host'
 import { safely } from './live'
 import { useMap, whenMap } from './maps'
-import { page, poll, type Rows, rows, rowsOf } from './page-data'
+import type { Asked, Rows } from './on-top'
+import { page, poll, rows, rowsOf } from './page-data'
 import { text } from './text'
 import type { Database, Me, NodeId, QueryOptions, QueryResult, RowsState, Sdk, Table } from './types'
 import { useAnswer } from './use-answer'
@@ -71,7 +72,7 @@ function database(nodeId: NodeId): Database {
 }
 
 const useRows = (from: NodeId | { database: NodeId; table: string }, options: QueryOptions = {}): RowsState =>
-  useAnswer<Rows, QueryResult>(
+  useAnswer<Rows, Asked, QueryResult>(
     rows,
     rowsOf(typeof from === 'string' ? { nodeId: from } : placeOf(from.database, from.table), options),
   )

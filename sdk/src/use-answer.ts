@@ -3,7 +3,7 @@ import type { Question, Shelf } from './live'
 import type { AinaError } from './types'
 
 /** A question of a shelf as a part of the page shows it: at once when it was asked before, and changed with the data. */
-export function useAnswer<T, Shown>(shelf: Shelf<T>, question: Question<T>) {
+export function useAnswer<T, A, Shown>(shelf: Shelf<T, A>, question: Question<T, A>) {
   const { key } = question
   const [first] = useState(() => shelf.peek(key))
   const [data, setData] = useState(() => (first === null ? null : (JSON.parse(first) as Shown)))
