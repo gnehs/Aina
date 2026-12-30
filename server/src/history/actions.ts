@@ -68,7 +68,12 @@ export const readChanges = defineAction({
   mode: 'read',
   role: 'use',
   mutates: false,
-  input: listInput,
+  input: listInput.extend({
+    /** Only the changes that made these versions, for a page that knows the version of each thing it shows. */
+    revs: z.array(z.number().int().min(0)).min(1).max(100).optional(),
+    /** Only what was changed after this time. */
+    since: z.iso.datetime().optional(),
+  }),
   example: { projectId: exampleProject, limit: 20 },
   run: (ctx, input) => ({
     changes: ctx.services.history.list(ctx.handle, {
@@ -76,6 +81,8 @@ export const readChanges = defineAction({
       groupId: input.groupId,
       kind: input.kind,
       row: input.row,
+      revs: input.revs,
+      since: input.since,
     }),
   }),
 })

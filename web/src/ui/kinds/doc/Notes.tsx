@@ -12,7 +12,7 @@ import { text } from '../../../text'
 import { absoluteTime, relativeTime } from '../../format'
 import { openHistory } from '../../overlays'
 import { ActorAvatar, Note } from '../../parts'
-import { type AgentChange, agentChange, type Run, rowOf, runsIn, unexplained } from './marks'
+import { type AgentChange, agentChange, type Run, runsIn, unexplained } from './marks'
 import type { DocEditor } from './schema'
 import type { DocSession } from './session'
 import { drawVeins, type Vein } from './veins'
@@ -20,8 +20,6 @@ import { drawVeins, type Vein } from './veins'
 const t = text.doc.marks
 /** Long enough for the text itself to be on screen first, and for a burst of changes to be read once. */
 const WAIT_MS = 600
-/** Questions to the history at a time. The first goes alone: mostly nothing is new. */
-const ASIDE = 4
 const sameRuns = (a: readonly Run[], b: readonly Run[]) =>
   a.length === b.length && a.every((r, i) => r.change === b[i]?.change && r.ids.join() === b[i].ids.join())
 const nameOf = (run: Run) => `${run.change.id} ${run.nth}`
@@ -49,24 +47,15 @@ export function useMarks({ projectId, nodeId, session }: Doc, basis: number, wan
     let live = true
     const explain = async () => {
       const versions = session.versions()
-      const ask = unexplained(versions, known)
-      for (let asked = false; ask.length; asked = true) {
-        const some = ask.splice(0, asked ? ASIDE : 1)
-        const answers = await Promise.all(
-          some.map(({ blockId }) =>
-            api.call('history.read_changes', { projectId, kind: 'content', row: rowOf(nodeId, blockId), limit: 1 }),
-          ),
-        )
+      const revs = unexplained(versions, known)
+      if (revs.length) {
+        const { changes } = await api.call('history.read_changes', { projectId, kind: 'content', revs, since })
         if (!live) return
-        for (const [i, { rev }] of some.entries()) {
-          const change = answers[i]?.changes[0]
-          // Written once more since: the version it has by now is asked about when that is read.
-          if (change?.rev !== rev) continue
+        // What does not come along is from before this person last looked.
+        for (const rev of revs) known.set(rev, null)
+        for (const change of changes) {
           saw(change.at)
-          const old = change.at <= since
-          known.set(rev, old ? null : agentChange(change, nodeId))
-          // Everything still to ask about is older.
-          if (old) for (const rest of ask.splice(0)) known.set(rest.rev, null)
+          known.set(change.rev, agentChange(change, nodeId))
         }
       }
       const next = runsIn(versions, known)

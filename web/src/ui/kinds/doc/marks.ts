@@ -25,8 +25,6 @@ export type Run = {
 }
 
 const BLOCKS = '_aina_doc_blocks'
-/** What a block is called in the history. */
-export const rowOf = (nodeId: string, blockId: string) => ({ table: BLOCKS, key: [nodeId, blockId] })
 
 /** Null for a person's change, and for one that wrote nothing here that is still to be seen. */
 export function agentChange({ actor, rows, id, rev, at, reason }: Change, nodeId: string): AgentChange | null {
@@ -42,18 +40,13 @@ export function agentChange({ actor, rows, id, rev, at, reason }: Change, nodeId
 /** Far more than happens between two looks; someone who was away for a day sees the latest of it. */
 const MOST = 24
 
-/** Versions to ask the history about, the newest first, each with a block written in it. */
-export function unexplained(
-  { blocks, own }: Versions,
-  known: ReadonlyMap<number, AgentChange | null>,
-): { rev: number; blockId: string }[] {
-  const ask = new Map<number, string>()
-  for (const { id, rev } of blocks) if (!own.has(rev)) ask.set(rev, id)
-  return [...ask]
-    .map(([rev, blockId]) => ({ rev, blockId }))
-    .sort((a, b) => b.rev - a.rev)
+/** Versions to ask the history about, the newest first. */
+export function unexplained({ blocks, own }: Versions, known: ReadonlyMap<number, AgentChange | null>): number[] {
+  return [...new Set(blocks.map((b) => b.rev))]
+    .filter((rev) => !own.has(rev))
+    .sort((a, b) => b - a)
     .slice(0, MOST)
-    .filter(({ rev }) => !known.has(rev))
+    .filter((rev) => !known.has(rev))
 }
 
 export function runsIn({ blocks }: Versions, known: ReadonlyMap<number, AgentChange | null>): Run[] {

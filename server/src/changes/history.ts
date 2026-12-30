@@ -73,6 +73,10 @@ export type ChangeFilter = {
   readonly also?: readonly ChangeDetail['change'][] | undefined
   /** Only changes that touched this one row, for things that are not nodes (a file). */
   readonly row?: { readonly table: string; readonly key: readonly Cell[] } | undefined
+  /** Only those that made one of these versions. */
+  readonly revs?: readonly number[] | undefined
+  /** Only those made after this time. */
+  readonly since?: string | undefined
   /** Only those older than this place in a list of several projects: by time, then by id. */
   readonly before?: { readonly at: string; readonly id: string } | undefined
   /** Leaves out what this one did (core/actor.ts actorKey). */
@@ -104,7 +108,8 @@ function historyView(h: Handle) {
         .filter((r) => r.node_id === null || !h.visibility.hideAgentHidden || reach.reachable(r.node_id))
     },
     /** Changes newest first, `limit` of them counted after hidden-only changes are skipped. */
-    *changes({ changeId, after, groupId, kind, also = [], row, before, notBy, page = 200 }: ChangeFilter) {
+    *changes(filter: ChangeFilter) {
+      const { changeId, after, groupId, kind, also = [], row, revs, since, before, notBy, page = 200 } = filter
       // The same three columns the order is by.
       const sorted = groupId ? ['rev', 'at', 'id'] : ['at', 'rev', 'id']
       const where = [
@@ -112,6 +117,8 @@ function historyView(h: Handle) {
         ...(groupId ? ['group_id = ?'] : []),
         ...(kind ? [`(kind = ? OR json_extract(detail, '$.change') IN (${also.map(() => '?').join(', ')}))`] : []),
         ...(row ? ['id IN (SELECT change_id FROM change_rows WHERE tbl = ? AND row_key = ?)'] : []),
+        ...(revs ? [`rev IN (${revs.map(() => '?').join(', ')})`] : []),
+        ...(since ? ['at > ?'] : []),
         ...(after ? [`(${sorted}) ${after.including ? '<=' : '<'} (SELECT ${sorted} FROM changes WHERE id = ?)`] : []),
         ...(before ? ['(at < ? OR (at = ? AND id < ?))'] : []),
         ...(notBy ? ['actor_key <> ?'] : []),
@@ -121,6 +128,8 @@ function historyView(h: Handle) {
         ...(groupId ? [groupId] : []),
         ...(kind ? [kind, ...also] : []),
         ...(row ? [row.table, JSON.stringify(row.key)] : []),
+        ...(revs ?? []),
+        ...(since ? [since] : []),
         ...(after ? [after.id] : []),
         ...(before ? [before.at, before.at, before.id] : []),
         ...(notBy ? [notBy] : []),

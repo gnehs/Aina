@@ -60,5 +60,5 @@ test('the history is asked once per version, the newest first, and never about w
     ],
     [8],
   )
-  expect(unexplained(doc, new Map([[7, null]])).map((a) => a.rev)).toEqual([9, 4, 2])
+  expect(unexplained(doc, new Map([[7, null]]))).toEqual([9, 4, 2])
 })

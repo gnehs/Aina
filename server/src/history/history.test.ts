@@ -468,3 +468,30 @@ test('an answer of the history stops at its limit and says how to get the rest, 
   expect(rows).toBe(Object.values(written?.changed ?? {}).reduce((a, b) => a + b, 0))
   w.close()
 })
+
+test('a page asks at once about the versions it shows, and hears only of those made since it was last looked at', async () => {
+  const { w, ann, bob, projectId, read, changes, create } = await setup()
+  await create('第一天')
+  await create('第二天')
+  await create('第三天')
+  type Made = Change & { rev: number; at: string }
+  const [third, second, first] = (await changes()) as Made[]
+  if (!first || !second || !third) throw new Error('three changes')
+  const ask = async (input: object) =>
+    (await w.ok<{ changes: Made[] }>(ann.session, 'history.read_changes', { projectId, kind: 'content', ...input }))
+      .changes
+  const revs = [first.rev, third.rev]
+  expect((await ask({ revs })).map((c) => c.id)).toEqual([third.id, first.id])
+  expect((await ask({ revs, since: new Date(Date.parse(first.at) - 1).toISOString() })).length).toBe(2)
+  expect(await ask({ revs, since: third.at })).toEqual([])
+  expect(await ask({ revs: [(await read()).basis + 1] })).toEqual([])
+
+  const eve = w.user('小艾')
+  const asked = { projectId, revs }
+  expect(await w.invoke(eve.session, 'history.read_changes', asked)).toMatchObject({
+    ok: false,
+    error: { code: 'not_found' },
+  })
+  expect((await w.ok<{ changes: Made[] }>(bob.session, 'history.read_changes', asked)).changes.length).toBe(2)
+  w.close()
+})
