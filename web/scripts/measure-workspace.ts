@@ -35,7 +35,8 @@ const sides = (positionals.length ? positionals : ['now=.']).map((s, i) => {
 })
 
 const PROJECT = '京都旅行'
-const DOCS = ['行程', '行李']
+/** The last one is never written in, so its picture on the project home stays as it was. */
+const DOCS = ['行程', '行李', '備忘']
 const BASES = ['花費', '店家']
 const SHEET = '預算'
 
@@ -140,7 +141,7 @@ async function round({ base, state, act, ids, fileId }: Awaited<ReturnType<typeo
   }
   const doc = (title: string): Shown => ({ title, at: '.bn-editor', has: `${title}的第 1 段` })
   const database = (title: string): Shown => ({ title, at: '.db-body', has: `${title}的第 1 列` })
-  const home: Shown = { title: PROJECT, at: '.thumbs', has: `${DOCS[0]}的第 1 段` }
+  const home: Shown = { title: PROJECT, at: '.thumbs', has: `${DOCS[2]}的第 1 段` }
   const node = (title = '') => `/n/${ids[title]}`
   const [docA = '', docB = ''] = DOCS
   const [baseA = '', baseB = ''] = BASES
