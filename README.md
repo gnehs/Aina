@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://aina.gnehs.net/en/">Website</a> ·
   <a href="https://aina.gnehs.net/en/#film">Watch it work</a> ·
+  <a href="https://aina.gnehs.net/en/compare/">Compare</a> ·
   <a href="#get-started">Get started</a> ·
   <a href="docs/guide/README.md">Guide</a> ·
   <a href="docs/v0.4.md#ideas">What’s next (in Chinese)</a>

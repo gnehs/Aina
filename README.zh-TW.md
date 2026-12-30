@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://aina.gnehs.net/">官網</a> ·
   <a href="https://aina.gnehs.net/#film">操作影片</a> ·
+  <a href="https://aina.gnehs.net/compare/">比較</a> ·
   <a href="#開始使用">開始使用</a> ·
   <a href="docs/guide/zh-TW/README.md">使用說明</a> ·
   <a href="docs/v0.4.md#ideas">接下來可能做的</a>

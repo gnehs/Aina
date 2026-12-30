@@ -14,6 +14,7 @@
 <p align="center">
   <a href="https://aina.gnehs.net/ja/">公式サイト</a> ·
   <a href="https://aina.gnehs.net/ja/#film">動画で見る</a> ·
+  <a href="https://aina.gnehs.net/ja/compare/">比較</a> ·
   <a href="#はじめる">はじめる</a> ·
   <a href="docs/guide/ja/README.md">ガイド</a> ·
   <a href="docs/v0.4.md#ideas">次に作るかもしれないもの（中国語）</a>
