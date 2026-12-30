@@ -18,7 +18,7 @@ afterEach(cleanupTempDirs)
 
 type Query = {
   basis: number
-  columns: { id: string; name: string; type: string; options?: string[] }[]
+  columns: { id: string; name: string; type: string; options?: string[]; required?: boolean }[]
   total: number
   rows: { rowId: string; cells: Record<string, unknown> }[]
   nextOffset: number | null
@@ -612,6 +612,40 @@ describe('changing columns', () => {
     const all = ['類別', '名稱', '預算', '日期'].map((column) => ({ op: 'delete', column }))
     expect(code(await schema(all))).toBe('invalid')
     expect((await query()).columns).toHaveLength(4)
+    w.close()
+  })
+
+  test('a column can be made required: readers are told, nothing written is refused for it, and undo takes it back', async () => {
+    const { w, schema, query, add, undoLast, changes } = await setup()
+    const required = async () => (await query()).columns.filter((c) => c.required).map((c) => c.name)
+    await add([{ 日期: '2026-04-01' }])
+    value(
+      await schema([
+        { op: 'set_required', column: '名稱', required: true },
+        { op: 'add', name: '預算', type: 'number', required: true },
+      ]),
+    )
+    expect(await required()).toEqual(['名稱', '預算'])
+    await add([{ 日期: '2026-04-02' }])
+    expect((await query()).rows).toHaveLength(2)
+    value(await schema([{ op: 'rename', column: '名稱', name: '景點' }]))
+    value(await schema([{ op: 'set_required', column: '景點', required: false }]))
+    expect(await required()).toEqual(['預算'])
+    expect(JSON.stringify((await changes())[0]?.detail)).toContain('「景點」不再必填')
+    value(await undoLast())
+    expect(await required()).toEqual(['景點', '預算'])
+    w.close()
+  })
+
+  test('a checkbox is never required, not even once it was another type', async () => {
+    const { w, schema, query } = await setup()
+    expect(issues(await schema([{ op: 'add', name: '去過', type: 'bool', required: true }]))).toContain('勾選欄')
+    value(await schema([{ op: 'set_required', column: '名稱', required: true }]))
+    value(await schema([{ op: 'retype', column: '名稱', type: 'multi' }]))
+    expect((await query()).columns[0]?.required).toBe(true)
+    value(await schema([{ op: 'retype', column: '名稱', type: 'bool' }]))
+    expect((await query()).columns[0]?.required).toBeUndefined()
+    expect(issues(await schema([{ op: 'set_required', column: '名稱', required: true }]))).toContain('勾選欄')
     w.close()
   })
 

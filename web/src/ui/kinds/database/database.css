@@ -1753,6 +1753,13 @@ button.db-row-field:not(:disabled) {
   }
 }
 
+/* Beside what is asked, and quieter than it. */
+.db-form-required {
+  margin-inline-start: 6px;
+  color: var(--aina-ink-muted);
+  font-weight: 400;
+}
+
 .db-form-date {
   display: flex;
   flex-wrap: wrap;

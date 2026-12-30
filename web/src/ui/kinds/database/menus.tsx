@@ -1,6 +1,7 @@
 import { AinaIcon } from '@aina/ui'
 import {
   Menu,
+  MenuCheckboxItem,
   MenuContent,
   MenuItem,
   MenuItemIcon,
@@ -16,6 +17,7 @@ import type { ReactNode } from 'react'
 import {
   type Column,
   type ColumnType,
+  canRequire,
   columnTypes,
   type SummaryKind,
   summariesOf,
@@ -50,7 +52,7 @@ export function Item({
 }
 
 export type ColumnAction =
-  'rename' | 'options' | 'filter' | 'ascending' | 'descending' | 'hide' | 'delete' | `type:${ColumnType}`
+  'rename' | 'options' | 'require' | 'filter' | 'ascending' | 'descending' | 'hide' | 'delete' | `type:${ColumnType}`
 
 /** What a column's header opens. Someone who may only look gets the parts that change nothing for others. */
 export function ColumnMenu({
@@ -121,6 +123,23 @@ export function ColumnMenu({
                     <Item value="options" icon={<AinaIcon name="tag" />}>
                       {m.options}
                     </Item>
+                  ) : null}
+                  {canRequire(column.type) ? (
+                    <MenuCheckboxItem
+                      value="require"
+                      className="aina-menu-item"
+                      checked={column.required ?? false}
+                      onCheckedChange={() => onAction('require', column)}
+                      closeOnSelect
+                    >
+                      <MenuItemIcon className="aina-menu-icon">
+                        <AinaIcon name="asterisk" />
+                      </MenuItemIcon>
+                      {m.required}
+                      <MenuItemIndicator className="menu-sub-chevron">
+                        <AinaIcon name="check" />
+                      </MenuItemIndicator>
+                    </MenuCheckboxItem>
                   ) : null}
                   <MenuSeparator className="aina-menu-separator" />
                 </>

@@ -402,6 +402,8 @@ function OpenTable({
         return setRenaming(column.id)
       case 'options':
         return setOptions(column.id)
+      case 'require':
+        return void session.change([{ op: 'set_required', column: column.id, required: !column.required }])
       case 'filter':
         setDrafts([...draftsOf(config), draftFor(column)])
         void popovers.filter.open()

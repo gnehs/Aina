@@ -34,6 +34,8 @@ export type ColumnInfo = {
   name: string
   type: ColumnType
   options?: string[]
+  /** Ainaで人が行を追加するときに必須の列です。アプリからの書き込みでは拒否されないので、自分のフォームで確認します。 */
+  required?: boolean
   /**
    * リレーションの列がつながるテーブル：database(nodeId).table(tableId)。
    * nullは、そのテーブルが削除されたか、そのデータベースがaina.jsonで宣言されていないことを表します。このときセルは空です。
@@ -124,7 +126,7 @@ export type TableInfo = {
   /** sql()で書く名前。引用符も含みます。 */
   sql: string
   rows: number
-  columns: { name: string; type: ColumnType; options?: string[] }[]
+  columns: { name: string; type: ColumnType; options?: string[]; required?: boolean }[]
 }
 
 /**

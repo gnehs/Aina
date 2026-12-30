@@ -57,6 +57,8 @@ export type Column = {
   readonly name: string
   readonly type: ColumnType
   readonly options: readonly Option[]
+  /** Has to be filled in where a person adds a row in the form. Nothing else that writes rows is held to it. */
+  readonly required?: boolean
   /** Of a relation: the id of the table its ids are rows of. */
   readonly target?: string
   /**
@@ -70,6 +72,8 @@ export type Column = {
   readonly refs?: readonly Ref[]
 }
 
+/** A box that is not ticked is an answer too, so there is no leaving one blank. */
+export const canRequire = (type: ColumnType) => type !== 'bool'
 export const isLink = (c: Pick<Column, 'type'>) => c.type === 'relation' || c.type === 'file'
 /** Whether a value of one can go in the other as it is. */
 export const sameKind = (a: Column, b: Column) => a.type === b.type && a.target === b.target

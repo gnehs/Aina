@@ -1238,6 +1238,8 @@ export const text: WebWords = {
       open: 'Add a row',
       title: 'Add a row',
       choose: 'Choose…',
+      required: 'Required',
+      missing: 'This one is required',
       uploading: (n: number) =>
         `Uploading ${count(n, 'file')}. You can add the row now; they’ll go in when they’re ready.`,
       submit: 'Add',
@@ -1337,6 +1339,7 @@ export const text: WebWords = {
       rename: 'Rename',
       retype: 'Change type',
       options: 'Edit options…',
+      required: 'Required when adding a row',
       filter: 'Filter by this column',
       ascending: 'Sort ascending',
       descending: 'Sort descending',

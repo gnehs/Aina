@@ -233,10 +233,11 @@ export const listTables = defineAction({
           ...(view.throughApp()
             ? {}
             : { views: loadViews(view, table).map((v) => ({ viewId: v.view_id, name: v.name, type: v.type })) }),
-          columns: columns.map(({ name, column: { type, options, target } }) => ({
+          columns: columns.map(({ name, column: { type, options, target, required } }) => ({
             name,
             type,
             ...(options.length ? { options: options.slice(0, 50).map((o) => o.name) } : {}),
+            ...(required ? { required } : {}),
             // As in `sql`. null: deleted, or nothing the caller may see.
             ...(type === 'relation' ? { linksTo: sqlOf.get(target ?? '') ?? null } : {}),
           })),

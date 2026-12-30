@@ -22,7 +22,7 @@ import { addUploads, whenUploaded } from '../../../state/uploads'
 import { text } from '../../../text'
 import { GuardedDialog } from '../../GuardedDialog'
 import { useMediaQuery } from '../../hooks'
-import { type Answer, type Answers, isRaw, questionsOf, readAnswers, touched } from './answers'
+import { type Answer, type Answers, isRaw, missingIn, questionsOf, readAnswers, touched } from './answers'
 import { type CellActions, CellPanel } from './CellPanel'
 import type { Leave, OpenEditor } from './editing'
 import { hasRoom, refOfFile } from './linked'
@@ -127,7 +127,8 @@ function RowForm({
   /** As `answers`, for what is handed in in the same moment as an open list is closed. */
   const latest = useRef(start)
   const [picked, setPicked] = useState<Picked>(new Map())
-  const [wrong, setWrong] = useState<ReadonlySet<string>>(new Set())
+  /** What is wrong with an answer, by its column. */
+  const [wrong, setWrong] = useState<ReadonlyMap<string, string>>(new Map())
   const [nothing, setNothing] = useState(false)
   const [made, setMade] = useState<{ readonly n: number; readonly name: string }>({ n: 0, name: '' })
   /** The row this round of answers becomes: files still on their way then go there. */
@@ -137,11 +138,12 @@ function RowForm({
   const dirty = touched(answers, start) || [...coming.values()].some((n) => n > 0)
   useLayoutEffect(() => onDirty(dirty), [dirty, onDirty])
 
+  const right = (id: string) => setWrong((now) => new Map([...now].filter(([other]) => other !== id)))
   const answer = (a: Answer) => {
     latest.current = new Map(latest.current).set(a.column.id, a)
     setAnswers(latest.current)
     setNothing(false)
-    setWrong((now) => new Set([...now].filter((id) => id !== a.column.id)))
+    right(a.column.id)
   }
   const chosenIn = (column: Column): CellValue | null => {
     const a = latest.current.get(column.id)
@@ -157,6 +159,7 @@ function RowForm({
     const here = round.current
     const count = (by: number) => setComing((now) => new Map(now).set(column.id, (now.get(column.id) ?? 0) + by))
     count(files.length)
+    right(column.id)
     for (const id of addUploads(
       projectId,
       files.map((file) => ({ file, folder: '' })),
@@ -193,9 +196,14 @@ function RowForm({
       const id = input.validity.badInput && input.closest<HTMLElement>('[data-question]')?.dataset.question
       if (id) bad.add(id)
     }
-    const first = questions.find((c) => bad.has(c.id))
+    const uploading = new Set([...coming].flatMap(([id, n]) => (n > 0 ? [id] : [])))
+    const missing = new Set(missingIn(latest.current, columns, uploading))
+    const first = questions.find((c) => bad.has(c.id) || missing.has(c.id))
     if (first) {
-      setWrong(bad)
+      const says = questions.flatMap((c): [string, string][] =>
+        bad.has(c.id) ? [[c.id, t.edit.bad[c.type]]] : missing.has(c.id) ? [[c.id, f.missing]] : [],
+      )
+      setWrong(new Map(says))
       return controlIn(questionAt(first.id))?.focus()
     }
     if (!dirty && !touched(latest.current, start)) {
@@ -216,7 +224,7 @@ function RowForm({
     setAnswers(start)
     setPicked(new Map())
     setComing(new Map())
-    setWrong(new Set())
+    setWrong(new Map())
     setNothing(false)
     setMade({ n: made.n + 1, name: name?.value ? cellText(name.value, name.column).slice(0, 40) : '' })
   }
@@ -270,7 +278,7 @@ function RowForm({
         const typed = given && 'raw' in given ? given.raw : ''
         const own = {
           column: refs ? { ...column, refs: [...(column.refs ?? []), ...refs] } : column,
-          error: wrong.has(column.id) ? t.edit.bad[column.type] : undefined,
+          error: wrong.get(column.id),
         }
         return (
           <div key={`${made.n} ${column.id} ${column.type}`} data-question={column.id}>
@@ -325,6 +333,14 @@ function RowForm({
   )
 }
 
+/** What a question asks for, and whether it can be left blank. */
+const Asked = ({ column }: { column: Column }) => (
+  <>
+    <span>{column.name}</span>
+    {column.required ? <span className="db-form-required">{f.required}</span> : null}
+  </>
+)
+
 type QuestionProps = { readonly column: Column; readonly error: string | undefined }
 type TypedProps = QuestionProps & { readonly typed: string; readonly onType: (raw: string) => void }
 
@@ -334,7 +350,7 @@ function TypedQuestion({ column, error, title, typed, onType }: TypedProps & { t
   const breaks = useMediaQuery('(pointer: coarse)') && !title
   const common = { autoComplete: 'off', autoCapitalize: 'off', spellCheck: false, defaultValue: typed } as const
   return (
-    <Field label={column.name} error={error}>
+    <Field label={<Asked column={column} />} error={error}>
       {column.type === 'text' ? (
         <Textarea
           {...common}
@@ -358,7 +374,7 @@ function TypedQuestion({ column, error, title, typed, onType }: TypedProps & { t
 function DateQuestion({ column, error, typed, onType }: TypedProps) {
   const [timed, setTimed] = useState(typed.length > 10)
   return (
-    <Field label={column.name} error={error}>
+    <Field label={<Asked column={column} />} error={error}>
       <div className="db-form-date">
         <DateInput
           key={String(timed)}
@@ -408,7 +424,7 @@ function PickedQuestion({ coming, ...props }: PanelProps & { coming: number }) {
   return (
     <fieldset className="aina-choices" aria-describedby={wrong}>
       <legend className="aina-label" id={label}>
-        {column.name}
+        <Asked column={column} />
       </legend>
       {inSight ? (
         <div className="db-form-options">

@@ -811,14 +811,14 @@ const words = {
       addDoc:
         '讓資料庫的一列有自己的文件，像是一本書的心得或一個地點的筆記。nodeId 是資料庫，rowId 用 query_table 讀到的。markdown 是開頭的內容，可以不給。回傳 docId，之後當一般文件讀寫。一列只有一份，已經有的會退回並告訴你是哪一份。文件的標題就是那一列第一欄的值',
       writeRows:
-        '寫入一張資料表的列。table 寫表名或編號，資料庫只有一張表時可以不寫；要一次寫好幾張表用 write_tables。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。關聯寫對方第一欄的文字或 rowId，檔案寫檔名、「資料夾/檔名」或檔案編號，好幾個就用陣列；有同名的會退回並列出編號。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
+        '寫入一張資料表的列。table 寫表名或編號，資料庫只有一張表時可以不寫；要一次寫好幾張表用 write_tables。rows 的每一筆不給 rowId 就是新增一列，給 query_table 讀到的 rowId 就是修改那一列；cells 寫「欄位名稱: 值」，只會改有寫到的欄位，null 清掉那一格。日期寫 2026-04-01 或 2026-04-01T09:30（當地時間，不換時區），數字寫數字，勾選寫 true 或 false，單選寫選項名稱，多選寫選項名稱的陣列。關聯寫對方第一欄的文字或 rowId，檔案寫檔名、「資料夾/檔名」或檔案編號，好幾個就用陣列；有同名的會退回並列出編號。單選、多選的值要是現有的選項，要順便新增沒有的選項時加 addOptions: true。after 指定排在哪一列後面（null 是最前面），不寫就加在最後。deletes 是要刪除的 rowId。欄位有 required: true 是人新增時一定要填的，這裡不會擋，你新增時也要填，不知道就問。整批一起成功或一起退回。有人在你讀取後改了同一列或你用到的欄位時會被退回，請重新 query_table 再寫。',
       writeTables:
         '一次寫入同一個資料庫裡好幾張表的列，全部成功或全部退回，例如一張訂單和它的明細。writes 照順序執行，每一筆是 { table, rows, deletes }，寫法和 write_rows 一樣。後面的表要關聯到前面剛新增的列時，前面那一列自己給 rowId（row_ 加 26 個大寫英數字）和 create: true，後面的關聯欄就寫那個 rowId；名稱不重複時也可以直接寫第一欄的文字。',
       changeTables:
         '新增、改名、移動、複製或刪除資料庫裡的資料表，一次可以做好幾件，全部成功或全部退回。op：add 新增（name，columns 是欄位，寫法和 change_schema 的 add 一樣，不寫就是名稱、日期、類別三欄；after 指定排在哪張表後面，null 是最前面，不寫就排最後）、rename 改名、move 搬到 after 後面、duplicate 複製欄位和版面（不含資料）、delete 刪除（裡面的資料一起刪，可以用 undo 整個復原）。同一次新增的表可以互相關聯，關聯欄的 table 直接寫表名。同一個資料庫的表名不能重複，最多 50 張，至少留一張。',
       saveRows: '網頁用：儲存人在表格裡改的格子。',
       changeSchema:
-        '改一張資料表的欄位（table 寫表名或編號，資料庫只有一張表時可以不寫），一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 選項名稱，relation 要附 table：要連到的表的名稱或編號，可以是自己；在另一個資料庫的話再附 database：那個資料庫的標題或 nodeId）、rename 改名、retype 改類型、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。帶 discard: true 刪除欄位、改類型或換選項之前會自動建立還原點。欄位名稱在同一張表裡不能重複。要新增或刪除整張表用 change_tables。',
+        '改一張資料表的欄位（table 寫表名或編號，資料庫只有一張表時可以不寫），一次可以做好幾件，照順序執行。op：add 新增（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 選項名稱，relation 要附 table：要連到的表的名稱或編號，可以是自己；在另一個資料庫的話再附 database：那個資料庫的標題或 nodeId）、rename 改名、retype 改類型、add_options 加選項、set_options 換掉整份選項（照給的順序；改名寫 { name: 新名稱, from: 舊名稱 }，沒列到的選項會刪掉）、set_required 設定人按「新增資料」填表單時這一欄必不必填（required 寫 true 或 false，add 也可以附；bool 不能設）、move 搬到 after 欄位後面（null 是最前面）、delete 刪除。column 和 after 都寫欄位名稱。會清掉格子內容的操作會先被退回並說明影響幾格，確定要做再加 discard: true；想先看影響可以用 dry_run: true 加 discard: true。帶 discard: true 刪除欄位、改類型或換選項之前會自動建立還原點。欄位名稱在同一張表裡不能重複。要新增或刪除整張表用 change_tables。',
       changeView:
         '新增、修改或刪除資料表的版面，也就是大家打開它時看到的表格、月曆、時間軸或圖庫（table 寫表名或編號，資料庫只有一張表時可以不寫）。版面和設定是大家共用的。change.op：add 新增（name、type，附 config 就一次設好）、set 改設定（viewId 不寫是第一個，一定要附 config）、rename 改名、move 搬到 after 版面後面（null 是最前面，打開資料庫先看到它）、delete 刪除（最後一個不能刪）。config 和 change 並列，只送要改的部分：filters（寫法同 query_table 的 filter）、sorts、hidden（不顯示的欄位）給了就整組換掉；match 是 all 或 any；widths（欄寬）和 summaries（底部小計）一欄一欄合併，null 是拿掉；date 是月曆和時間軸用的日期欄（不給就用第一個），end 是時間軸的結束日期欄，cover 是圖庫封面的檔案欄。欄位寫名稱或編號。要在文件裡顯示，單獨寫一行 ![標題](aina://database/節點編號?view=回傳的 viewId)。',
       tableNames: '網頁用：資料庫有哪些表。',
@@ -931,6 +931,7 @@ const words = {
       columnLimit: '一張資料表最多 100 個欄位',
       optionLimit: '一個欄位最多 200 個選項，每個選項的名稱最多 100 個字',
       optionsOnlyInChoice: '只有單選和多選欄有選項',
+      neverRequired: '勾選欄不能設成必填，沒勾就是「否」',
       sameOption: (name: string) => `選項「${name}」重複了`,
       lastColumn: '至少要留一個欄位',
       wouldLose: (column: string, lost: number, samples: readonly string[]) =>
@@ -967,6 +968,8 @@ const words = {
       retype: (name: string, from: string, to: string) => `「${name}」從${from}改成${to}`,
       move: (name: string) => `移動欄位「${name}」`,
       options: (name: string) => `修改「${name}」的選項`,
+      require: (name: string) => `「${name}」新增資料時必填`,
+      unrequire: (name: string) => `「${name}」不再必填`,
       remove: (name: string) => `刪除欄位「${name}」`,
       view: (name: string) => `調整「${name}」版面`,
       addView: (name: string) => `新增版面「${name}」`,

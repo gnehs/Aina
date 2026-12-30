@@ -805,14 +805,14 @@ const words = {
       addDoc:
         '让数据库的一行有自己的文档，像是一本书的心得或一个地点的笔记。nodeId 是数据库，rowId 用 query_table 读到的。markdown 是开头的内容，可以不给。返回 docId，之后当一般文档读写。一行只有一份，已经有的会退回并告诉你是哪一份。文档的标题就是那一行第一列的值',
       writeRows:
-        '写入一张数据表的行。table 写表名或编号，数据库只有一张表时可以不写；要一次写好几张表用 write_tables。rows 的每一条不给 rowId 就是添加一行，给 query_table 读到的 rowId 就是修改那一行；cells 写“字段名称: 值”，只会改有写到的字段，null 清掉那一格。日期写 2026-04-01 或 2026-04-01T09:30（当地时间，不换时区），数字写数字，勾选写 true 或 false，单选写选项名称，多选写选项名称的数组。关联写对方第一列的文字或 rowId，文件写文件名、“文件夹/文件名”或文件编号，好几个就用数组；有同名的会退回并列出编号。单选、多选的值要是现有的选项，要顺便添加没有的选项时加 addOptions: true。after 指定排在哪一行后面（null 是最前面），不写就加在最后。deletes 是要删除的 rowId。整批一起成功或一起退回。有人在你读取后改了同一行或你用到的字段时会被退回，请重新 query_table 再写。',
+        '写入一张数据表的行。table 写表名或编号，数据库只有一张表时可以不写；要一次写好几张表用 write_tables。rows 的每一条不给 rowId 就是添加一行，给 query_table 读到的 rowId 就是修改那一行；cells 写“字段名称: 值”，只会改有写到的字段，null 清掉那一格。日期写 2026-04-01 或 2026-04-01T09:30（当地时间，不换时区），数字写数字，勾选写 true 或 false，单选写选项名称，多选写选项名称的数组。关联写对方第一列的文字或 rowId，文件写文件名、“文件夹/文件名”或文件编号，好几个就用数组；有同名的会退回并列出编号。单选、多选的值要是现有的选项，要顺便添加没有的选项时加 addOptions: true。after 指定排在哪一行后面（null 是最前面），不写就加在最后。deletes 是要删除的 rowId。字段有 required: true 是人添加时一定要填的，这里不会挡，你添加时也要填，不知道就问。整批一起成功或一起退回。有人在你读取后改了同一行或你用到的字段时会被退回，请重新 query_table 再写。',
       writeTables:
         '一次写入同一个数据库里好几张表的行，全部成功或全部退回，例如一张订单和它的明细。writes 照顺序运行，每一条是 { table, rows, deletes }，写法和 write_rows 一样。后面的表要关联到前面刚添加的行时，前面那一行自己给 rowId（row_ 加 26 个大写字母和数字）和 create: true，后面的关联列就写那个 rowId；名称不重复时也可以直接写第一列的文字。',
       changeTables:
         '添加、改名、移动、复制或删除数据库里的数据表，一次可以做好几件，全部成功或全部退回。op：add 添加（name，columns 是字段，写法和 change_schema 的 add 一样，不写就是名称、日期、类别三列；after 指定排在哪张表后面，null 是最前面，不写就排最后）、rename 改名、move 搬到 after 后面、duplicate 复制字段和视图（不含数据）、delete 删除（里面的数据一起删，可以用 undo 整个恢复）。同一次添加的表可以互相关联，关联列的 table 直接写表名。同一个数据库的表名不能重复，最多 50 张，至少留一张。',
       saveRows: '网页用：保存人在表格里改的格子。',
       changeSchema:
-        '改一张数据表的字段（table 写表名或编号，数据库只有一张表时可以不写），一次可以做好几件，照顺序运行。op：add 添加（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 选项名称，relation 要附 table：要连到的表的名称或编号，可以是自己；在另一个数据库的话再附 database：那个数据库的标题或 nodeId）、rename 改名、retype 改类型、add_options 加选项、set_options 换掉整份选项（照给的顺序；改名写 { name: 新名称, from: 旧名称 }，没列到的选项会删掉）、move 搬到 after 字段后面（null 是最前面）、delete 删除。column 和 after 都写字段名称。会清掉格子内容的操作会先被退回并说明影响几格，确定要做再加 discard: true；想先看影响可以用 dry_run: true 加 discard: true。带 discard: true 删除字段、改类型或换选项之前会自动创建还原点。字段名称在同一张表里不能重复。要添加或删除整张表用 change_tables。',
+        '改一张数据表的字段（table 写表名或编号，数据库只有一张表时可以不写），一次可以做好几件，照顺序运行。op：add 添加（type 是 text、number、date、bool、select、multi、url、file、relation，select 和 multi 可附 options 选项名称，relation 要附 table：要连到的表的名称或编号，可以是自己；在另一个数据库的话再附 database：那个数据库的标题或 nodeId）、rename 改名、retype 改类型、add_options 加选项、set_options 换掉整份选项（照给的顺序；改名写 { name: 新名称, from: 旧名称 }，没列到的选项会删掉）、set_required 设置人按“添加数据”填表单时这一列必不必填（required 写 true 或 false，add 也可以附；bool 不能设）、move 搬到 after 字段后面（null 是最前面）、delete 删除。column 和 after 都写字段名称。会清掉格子内容的操作会先被退回并说明影响几格，确定要做再加 discard: true；想先看影响可以用 dry_run: true 加 discard: true。带 discard: true 删除字段、改类型或换选项之前会自动创建还原点。字段名称在同一张表里不能重复。要添加或删除整张表用 change_tables。',
       changeView:
         '添加、修改或删除数据表的视图，也就是大家打开它时看到的表格、日历、时间轴或图库（table 写表名或编号，数据库只有一张表时可以不写）。视图和设置是大家共用的。change.op：add 添加（name、type，附 config 就一次设好）、set 改设置（viewId 不写是第一个，一定要附 config）、rename 改名、move 搬到 after 视图后面（null 是最前面，打开数据库先看到它）、delete 删除（最后一个不能删）。config 和 change 并列，只送要改的部分：filters（写法同 query_table 的 filter）、sorts、hidden（不显示的字段）给了就整组换掉；match 是 all 或 any；widths（列宽）和 summaries（底部小计）一列一列合并，null 是拿掉；date 是日历和时间轴用的日期列（不给就用第一个），end 是时间轴的结束日期列，cover 是图库封面的文件列。字段写名称或编号。要在文档里显示，单独写一行 ![标题](aina://database/节点编号?view=返回的 viewId)。',
       tableNames: '网页用：数据库有哪些表。',
@@ -924,6 +924,7 @@ const words = {
       columnLimit: '一张数据表最多 100 个字段',
       optionLimit: '一个字段最多 200 个选项，每个选项的名称最多 100 个字',
       optionsOnlyInChoice: '只有单选和多选列有选项',
+      neverRequired: '勾选列不能设成必填，没勾就是“否”',
       sameOption: (name: string) => `选项“${name}”重复了`,
       lastColumn: '至少要留一个字段',
       wouldLose: (column: string, lost: number, samples: readonly string[]) =>
@@ -960,6 +961,8 @@ const words = {
       retype: (name: string, from: string, to: string) => `“${name}”从${from}改成${to}`,
       move: (name: string) => `移动字段“${name}”`,
       options: (name: string) => `修改“${name}”的选项`,
+      require: (name: string) => `“${name}”添加数据时必填`,
+      unrequire: (name: string) => `“${name}”不再必填`,
       remove: (name: string) => `删除字段“${name}”`,
       view: (name: string) => `调整“${name}”视图`,
       addView: (name: string) => `添加视图“${name}”`,

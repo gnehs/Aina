@@ -35,6 +35,8 @@ export type ColumnInfo = {
   name: string
   type: ColumnType
   options?: string[]
+  /** People have to fill it in when they add a row in Aina. Writes from an app aren’t held to it, so check it in your own form. */
+  required?: boolean
   /**
    * The table a relation column links to: database(nodeId).table(tableId).
    * null means that table was deleted, or its database isn’t declared in aina.json. The cells are then empty.
@@ -132,7 +134,7 @@ export type TableInfo = {
   /** The name to write in sql(), including its quotes. */
   sql: string
   rows: number
-  columns: { name: string; type: ColumnType; options?: string[] }[]
+  columns: { name: string; type: ColumnType; options?: string[]; required?: boolean }[]
 }
 
 /**

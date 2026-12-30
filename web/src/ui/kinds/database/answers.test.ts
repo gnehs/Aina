@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Column, ColumnType } from '../../../../../server/src/kinds/database/model'
-import { type Answer, answersOf, questionsOf, readAnswers, touched } from './answers'
+import { type Answer, answersOf, missingIn, questionsOf, readAnswers, touched } from './answers'
 
 const col = (id: string, type: ColumnType, more: Partial<Column> = {}): Column => ({
   ...{ id: `col_${id}`, name: id, type, options: [] },
@@ -48,6 +48,17 @@ test('an answer to a column that has gone or become a list of options is handed 
 test('typed text is read as what its column has become', () => {
   const { wrong } = readAnswers(typed([name, '很多']), [{ ...name, type: 'number' }])
   expect([...wrong]).toEqual([name.id])
+})
+
+test('a required column is missing until something is in it, or on its way there', () => {
+  const must = { required: true } as const
+  const [title, photo] = [{ ...name, ...must }, col('photo', 'file', must)]
+  const unseen = col('unseen', 'relation', { to: null, ...must })
+  const all = [title, photo, price, unseen]
+  expect(missingIn(new Map(), all)).toEqual([title.id, photo.id])
+  expect(missingIn(typed([title, '  ']), all, new Set([photo.id]))).toEqual([title.id])
+  const chosen: Answer = { column: photo, value: ['fl_1'] }
+  expect(missingIn(new Map([...typed([title, '清水寺']), [photo.id, chosen]]), all)).toEqual([])
 })
 
 test('only what differs from what the form began with counts as filled in', () => {

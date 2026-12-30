@@ -101,7 +101,7 @@ type Queried = {
   basis: number
   total: number
   rows: { rowId: string; cells: Record<string, unknown> }[]
-  columns: { name: string; type: string; options?: string[] }[]
+  columns: { name: string; type: string; options?: string[]; required?: boolean }[]
   summaries: { column: string; kind: string; value: number | null }[]
 }
 
@@ -1288,6 +1288,49 @@ async function filledIn(port: number) {
     const cells = await added('嵐山')
     assert(cells.費用 === 300 && cells.日期 === on(9) && !cells.網站, JSON.stringify(cells))
   })
+
+  await step(
+    ann.page,
+    '欄位選單設成必填：表單標出來，沒填的寫在那一題下面，填好才送；表格裡照樣能加空白列',
+    async () => {
+      const { page } = ann
+      const must = async (name: string) => {
+        await page.locator('.db-head [role="columnheader"]', { hasText: name }).first().click()
+        await page.getByRole('menuitemcheckbox', { name: '新增資料時必填' }).click()
+      }
+      const required = async () => (await query(trip)).columns.filter((c) => c.required).map((c) => c.name)
+      await must('名稱')
+      await until('one of them', async () => (await required()).join() === '名稱')
+      await page.locator('.db-head [role="columnheader"]', { hasText: '類別' }).first().click()
+      await page.getByRole('menuitemcheckbox', { name: '新增資料時必填', checked: false }).waitFor()
+      await shot(page, 'column-required')
+      await page.getByRole('menuitemcheckbox', { name: '新增資料時必填' }).click()
+      await until('both of them', async () => (await required()).join() === '名稱,類別')
+      await openForm(page)
+      assert((await form(page).locator('.db-form-required').count()) === 2, 'two are marked')
+      await field(page, '費用').fill('500')
+      await press(page, '新增')
+      for (const name of ['名稱', '類別']) await question(page, name).getByText('這一題必填').waitFor()
+      assert(await field(page, '名稱').evaluate((el) => el === document.activeElement), 'the first that is missing')
+      await shot(page, 'form-required')
+      await field(page, '名稱').fill('嵐山的船')
+      await question(page, '類別').getByText('交通').click()
+      await question(page, '類別').getByText('這一題必填').waitFor({ state: 'detached' })
+      await press(page, '新增')
+      await closed(page)
+      await added('嵐山的船')
+      await page.getByRole('button', { name: '新增列', exact: true }).last().click()
+      await page.keyboard.press('Escape')
+      await until('a blank one all the same', async () => (await count()) === 5)
+      await must('名稱')
+      await must('類別')
+      await until('neither', async () => (await required()).length === 0)
+      const { rows } = await query(trip)
+      const extra = rows.filter((r) => !r.cells.名稱 || r.cells.名稱 === '嵐山的船').map((r) => r.rowId)
+      await act('database.write_rows', { nodeId: trip, deletes: extra })
+      await until('as before', async () => (await count()) === 3)
+    },
+  )
 
   await step(ann.page, '連續填三筆：每次都清空、回到第一題、說出剛才加了什麼', async () => {
     const { page } = ann

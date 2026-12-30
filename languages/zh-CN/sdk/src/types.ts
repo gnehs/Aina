@@ -30,6 +30,8 @@ export type ColumnInfo = {
   name: string
   type: ColumnType
   options?: string[]
+  /** 人在 Aina 按“添加数据”时必填。APP 写入时不会挡，要自己在表单里检查。 */
+  required?: boolean
   /**
    * 关联字段连到哪张表：database(nodeId).table(tableId)。
    * null 是那张表已删除，或 aina.json 没有声明它的数据库，这时格子里什么都没有。
@@ -119,7 +121,7 @@ export type TableInfo = {
   /** 在 sql() 里要写的名称，引号也包括在内。 */
   sql: string
   rows: number
-  columns: { name: string; type: ColumnType; options?: string[] }[]
+  columns: { name: string; type: ColumnType; options?: string[]; required?: boolean }[]
 }
 
 /**

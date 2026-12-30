@@ -20,6 +20,7 @@ import { inverseSource } from './ids'
 import {
   type Cells,
   type Column,
+  canRequire,
   cellText,
   columnTypes,
   filterOps,
@@ -53,6 +54,7 @@ const ConfigSchema = z.strictObject({
     .string()
     .regex(new RegExp(`^${idPrefix.table}[0-9A-Z]{1,40}$`))
     .optional(),
+  required: z.literal(true).optional(),
 })
 type ColumnConfig = z.infer<typeof ConfigSchema>
 
@@ -121,11 +123,19 @@ export type RowDocRow = RowOf<typeof rowDocColumns>
 const configOf = (config: string): ColumnConfig | null => ConfigSchema.safeParse(json(config)).data ?? null
 
 export const toColumn = (r: ColumnRow): Column => {
-  const { options = [], target } = configOf(r.config) ?? {}
-  return { id: r.column_id, name: r.name, type: r.type, options, ...(target ? { target } : {}) }
+  const { options = [], target, required } = configOf(r.config) ?? {}
+  return {
+    ...{ id: r.column_id, name: r.name, type: r.type, options },
+    ...(target ? { target } : {}),
+    ...(required ? { required } : {}),
+  }
 }
-export const configJson = ({ options, target }: Column) =>
-  JSON.stringify({ ...(options.length ? { options } : {}), ...(target ? { target } : {}) })
+export const configJson = ({ options, target, required }: Column) =>
+  JSON.stringify({
+    ...(options.length ? { options } : {}),
+    ...(target ? { target } : {}),
+    ...(required ? { required } : {}),
+  })
 
 /** The cells of a stored row; its rule has made sure they parse. */
 export const cellsOf = (r: DataRow): Cells => JSON.parse(r.cells)
@@ -261,7 +271,8 @@ const validColumn: RowRule<ColumnRow> = ({ after }, read) => {
   const config = configOf(after.config)
   if (config === null || after.name.trim() === '' || after.name.length > limits.name)
     return text.database.rules.badColumn
-  const { options = [], target } = config
+  const { options = [], target, required } = config
+  if (required && !canRequire(after.type)) return text.database.rules.badColumn
   if ((after.type === 'relation') !== (target !== undefined)) return text.database.rules.badColumn
   if (options.length > 0 && after.type !== 'select' && after.type !== 'multi') return text.database.rules.badColumn
   if (new Set(options.map((o) => o.id)).size < options.length) return text.database.rules.badColumn

@@ -156,7 +156,11 @@ export function createData(call: Call, basis = createBasis(call), around = plain
           name: t.table,
           sql: t.sql,
           rows: t.rows,
-          columns: t.columns.map(({ name, type, options }) => ({ name, type, ...(options ? { options } : {}) })),
+          columns: t.columns.map(({ name, type, options, required }) => ({
+            ...{ name, type },
+            ...(options ? { options } : {}),
+            ...(required ? { required } : {}),
+          })),
         }))
       },
       async writeTables(writes, { addOptions } = {}) {

@@ -13,6 +13,7 @@ import {
   type Cells,
   type CellValue,
   type Column,
+  canRequire,
   cellText,
   columnTypes,
   convertCell,
@@ -47,6 +48,7 @@ export const NewColumnSchema = z.strictObject({
   name: Name,
   type: z.enum(columnTypes),
   options: z.array(OptionName).max(limits.options).optional(),
+  required: z.boolean().optional(),
   ...Target,
 })
 export type NewColumn = z.infer<typeof NewColumnSchema>
@@ -74,6 +76,7 @@ export const ColumnOpSchema = z.discriminatedUnion('op', [
       .array(z.strictObject({ name: OptionName, from: z.string().optional(), color: z.enum(optionColors).optional() }))
       .max(limits.options),
   }),
+  z.strictObject({ op: z.literal('set_required'), column: ColumnRef, required: z.boolean() }),
   z.strictObject({ op: z.literal('move'), column: ColumnRef, after: ColumnRef.nullable() }),
   z.strictObject({ op: z.literal('delete'), column: ColumnRef }),
 ])
@@ -176,11 +179,15 @@ export function columnFrom(tx: WriteTx, table: Pick<DbTable, 'nodeId'>, asked: N
   if (asked.options?.length && !isChoice(asked)) {
     fail.invalid([{ path: `${path}.options`, message: text.database.issues.optionsOnlyInChoice }])
   }
+  if (asked.required && !canRequire(asked.type)) {
+    fail.invalid([{ path: `${path}.required`, message: text.database.issues.neverRequired }])
+  }
   return {
     id: newColumnId(),
     name: asked.name,
     type: asked.type,
     options: withOptions([], asked.options ?? [], `${path}.options`),
+    ...(asked.required ? { required: true } : {}),
     ...targetFor(tx, table, asked, path),
   }
 }
@@ -314,11 +321,22 @@ export function changeSchema(tx: WriteTx, table: DbTable, input: { ops: readonly
         }
         const options =
           op.type === 'select' || op.type === 'multi' ? optionsFor(op, op.type, withRefs(tx, column, rows), rows) : []
-        const { target: _, ...rest } = column
-        const next = { ...rest, type: op.type, options, ...to }
+        const { target: _, required, ...rest } = column
+        const kept = required && canRequire(op.type) ? { required } : {}
+        const next = { ...rest, type: op.type, options, ...to, ...kept }
         rewrite('retype', column, next, (value, from, to) => convertCell(value, from, to ?? from))
         save(next)
         log.structure(say('database', 'retype', column.name, typeName(column.type), typeName(op.type)))
+        break
+      }
+      case 'set_required': {
+        if (op.required && !canRequire(column.type)) {
+          fail.invalid([{ path: `${path}.column`, message: t.issues.neverRequired }])
+        }
+        if (op.required === (column.required ?? false)) break
+        const { required: _, ...rest } = column
+        save(op.required ? { ...rest, required: true } : rest)
+        log.structure(say('database', op.required ? 'require' : 'unrequire', column.name))
         break
       }
       case 'add_options':
@@ -373,6 +391,7 @@ export const columnFacts = (c: Column) => ({
   name: c.name,
   type: c.type,
   ...(isChoice(c) ? { options: c.options.map((o) => o.name) } : {}),
+  ...(c.required ? { required: true } : {}),
   // null: deleted, or out of the reader's sight. The id of what it was is left out along with the title.
   ...(c.type === 'relation'
     ? {

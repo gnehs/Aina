@@ -31,6 +31,12 @@ const given = (a: Answer | undefined): CellValue | null =>
         ? null
         : a.value
 
+/** The columns that have to be filled in and are not. `coming`: those with files still on their way. */
+export const missingIn = (answers: Answers, columns: readonly Column[], coming: ReadonlySet<string> = new Set()) =>
+  questionsOf(columns)
+    .filter((c) => c.required && !coming.has(c.id) && given(answers.get(c.id)) === null)
+    .map((c) => c.id)
+
 /** Whether anything is different from what the form began with. */
 export const touched = (now: Answers, start: Answers) =>
   [...new Set([...now.keys(), ...start.keys()])].some(

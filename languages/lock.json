@@ -54,7 +54,7 @@
     "": "505cd797.0c4f1890"
   },
   "languages/en/sdk/src/types.ts": {
-    "": "1dcff9e9.60499d69"
+    "": "df179fa8.0c0fa30f"
   },
   "languages/en/server/src/apps/agents-guide.md": {
     "": "ed7344ed.7dd37afa"
@@ -114,7 +114,7 @@
     "": "f4995506.6538aab0"
   },
   "languages/ja/sdk/src/types.ts": {
-    "": "1dcff9e9.1cc8022d"
+    "": "df179fa8.d4ea05e8"
   },
   "languages/ja/server/src/apps/agents-guide.md": {
     "": "ed7344ed.fdc19870"
@@ -244,10 +244,10 @@
     "text.connect": "c7b194e5.3bf1dc95",
     "text.connect.why": "69cbd9af.e4bad403",
     "text.database": "0fd6a221.b732329c",
-    "text.database.actions": "3f83633f.4346f9ea",
+    "text.database.actions": "3191472a.1d50ff01",
     "text.database.defaults": "f443b69c.ed73c404",
-    "text.database.describe": "d8930803.b7cb4614",
-    "text.database.issues": "3cb640b4.da1b2f73",
+    "text.database.describe": "5a36de05.308a6b48",
+    "text.database.issues": "2abd5776.25551824",
     "text.database.issues.badValue": "3cf9baea.2acb3eee",
     "text.database.issues.notSlot": "e9fbbb68.b7bd269a",
     "text.database.rules": "4b86b449.7150c67d",
@@ -454,10 +454,10 @@
     "text.connect": "c7b194e5.c4abdc37",
     "text.connect.why": "69cbd9af.dce1f7dc",
     "text.database": "0fd6a221.8bcdae76",
-    "text.database.actions": "3f83633f.dabc3d57",
+    "text.database.actions": "3191472a.53611128",
     "text.database.defaults": "f443b69c.3ad103a2",
-    "text.database.describe": "d8930803.a31f51ff",
-    "text.database.issues": "3cb640b4.04305efa",
+    "text.database.describe": "5a36de05.704e5663",
+    "text.database.issues": "2abd5776.22d1dbe9",
     "text.database.issues.badValue": "3cf9baea.9f98e506",
     "text.database.issues.notSlot": "e9fbbb68.c65a3203",
     "text.database.rules": "4b86b449.c51d6caf",
@@ -884,7 +884,7 @@
     "database": "b3cecadc.05a92a05",
     "database.clash": "7839512e.a95b42ee",
     "database.colors": "36a68167.13440e10",
-    "database.columnMenu": "5ff070b8.100b0c6b",
+    "database.columnMenu": "a2d8dcf1.2f65bab8",
     "database.confirm": "6a84f24b.68eac392",
     "database.edit": "f5205931.3f177fb5",
     "database.edit.bad": "d92658c4.af731b80",
@@ -893,7 +893,7 @@
     "database.filter.boolOps": "e83eca1d.2bd59055",
     "database.filter.dateOps": "dfa6bfa1.1aefb7e5",
     "database.filter.ops": "5fe6c0d2.90babaaa",
-    "database.form": "0a8620fa.f1f0cc83",
+    "database.form": "61143b57.f03fa338",
     "database.fresh": "c41f96a1.7ed1928d",
     "database.jump": "31f4a6c2.f6650b9e",
     "database.links": "6e5aa48d.41fc37ae",
@@ -1151,7 +1151,7 @@
     "database": "b3cecadc.ffba0ebc",
     "database.clash": "7839512e.3831a7c2",
     "database.colors": "36a68167.96b40dc0",
-    "database.columnMenu": "5ff070b8.46994fc7",
+    "database.columnMenu": "a2d8dcf1.4256f383",
     "database.confirm": "6a84f24b.df4f6ac1",
     "database.edit": "f5205931.48c2aad6",
     "database.edit.bad": "d92658c4.06be187d",
@@ -1160,7 +1160,7 @@
     "database.filter.boolOps": "e83eca1d.2995deb1",
     "database.filter.dateOps": "dfa6bfa1.ba6178eb",
     "database.filter.ops": "5fe6c0d2.b96b52fb",
-    "database.form": "0a8620fa.8497e5c6",
+    "database.form": "61143b57.fcf64db5",
     "database.fresh": "c41f96a1.a5cf2f48",
     "database.jump": "31f4a6c2.53ad01a4",
     "database.links": "6e5aa48d.f14603d9",
