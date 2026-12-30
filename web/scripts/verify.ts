@@ -1401,7 +1401,10 @@ async function conflict(p: Part, invite: Invite) {
     await input.fill('B 改的名字')
     await input.press('Enter')
     await b.page.getByText('別人剛改過', { exact: true }).waitFor()
-    await b.page.getByText(/小安剛改過這裡/).first().waitFor()
+    await b.page
+      .getByText(/小安剛改過這裡/)
+      .first()
+      .waitFor()
     await shot(b.page, '30-conflict')
     await row(b.page, 'A 改的名字')
     assert((await b.page.getByRole('treeitem', { name: 'B 改的名字' }).count()) === 0, 'the stale write did not land')
