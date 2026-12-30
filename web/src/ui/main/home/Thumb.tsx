@@ -1,6 +1,6 @@
 import './thumb.css'
 import { AinaIcon } from '@aina/ui'
-import { type CSSProperties, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { TreeNode } from '../../../domain'
 import { text } from '../../../text'
 import { NodeIcon } from '../../icons'
@@ -63,8 +63,6 @@ export default function Thumb({
   )
 }
 
-type CellStyle = CSSProperties & Record<'--fill' | '--ink', string | undefined>
-
 function Small({ look }: { look: Look }) {
   switch (look.kind) {
     case 'doc':
@@ -77,28 +75,6 @@ function Small({ look }: { look: Look }) {
               {l.text}
             </p>
           ))}
-        </div>
-      )
-    case 'sheet':
-      return (
-        <div className="thumb-sheet" style={{ gridTemplateColumns: `repeat(${look.columns}, minmax(46px, 1fr))` }}>
-          {look.cells.map((c) => {
-            const style: CellStyle = {
-              gridArea: `${c.row} / ${c.col} / span ${c.rows} / span ${c.cols}`,
-              '--fill': c.background,
-              '--ink': c.color,
-            }
-            return (
-              <span
-                key={`${c.row},${c.col}`}
-                style={style}
-                data-bold={c.bold}
-                data-fill={c.background ? '' : undefined}
-              >
-                {c.bare ? <i /> : c.text}
-              </span>
-            )
-          })}
         </div>
       )
     case 'cover':

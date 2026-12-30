@@ -1644,14 +1644,14 @@ textarea:where(:not([class*="aina-"])) {
  * no z-index puts a new one of these above them: list it here and below.
  */
 @media (min-width: 768px) {
-  body:has(.app-asks, .browser-asks, .doc-uploads, .sheet-lost) .aina-toasts {
+  body:has(.app-asks, .browser-asks, .doc-uploads) .aina-toasts {
     top: 54px;
     bottom: auto;
   }
 }
 @media (max-width: 767px) {
   /* The title bar stays in use beside these. A panel or a dialog, below, covers it. */
-  body:has(.app-asks, .browser-asks, .doc-uploads, .sheet-lost) .aina-toasts {
+  body:has(.app-asks, .browser-asks, .doc-uploads) .aina-toasts {
     bottom: auto;
     top: calc(max(6px, env(safe-area-inset-top)) + 54px);
   }
@@ -2012,9 +2012,6 @@ textarea:where(:not([class*="aina-"])) {
   &[data-kind="doc"] {
     --kind-color: light-dark(#3f6fc4, #86aef0);
   }
-  &[data-kind="sheet"] {
-    --kind-color: light-dark(#2f8a4c, #6cc78c);
-  }
   &[data-kind="database"] {
     --kind-color: light-dark(#a35a14, #e9a85a);
   }
@@ -2119,7 +2116,7 @@ textarea:where(:not([class*="aina-"])) {
 
 
 /*
- * Put away. The content takes its full width at once, so a spreadsheet or a terminal is laid out a single
+ * Put away. The content takes its full width at once, so a terminal is laid out a single
  * time; only the sidebar moves, over it, by `translate`, which lays nothing out.
  */
 .split-sidebar {

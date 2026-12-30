@@ -1,7 +1,6 @@
 /**
- * Cells on the clipboard. They go out as a table for Excel, Google Sheets and Aina's own sheets, as
- * tab-separated text for everything else, and once more as they are stored, so that between two
- * databases an option, a linked row or a file arrives as itself and not by its name.
+ * Cells on the clipboard. They go out as a table for Excel and Google Sheets, as tab-separated text
+ * for everything else, and once more as they are stored, so that between two databases an option, a linked row or a file arrives as itself and not by its name.
  */
 import {
   type CellValue,
@@ -59,8 +58,6 @@ export function parseTsv(given: string): string[][] {
   }
 }
 
-// Styles on the elements: with a <style> of its own the clipboard cannot be pasted in our sheet, whose
-// editor reads the rules back and the content policy leaves it none.
 const escaped = (s: string) =>
   s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`).replaceAll('\n', '<br style="mso-data-placement:same-cell">')
 

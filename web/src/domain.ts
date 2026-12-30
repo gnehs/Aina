@@ -8,7 +8,7 @@ import type { Output } from './api/contract'
 export type { ActorSnapshot, AgentAccess, NodeId, ProjectId, RestorePointId, Role }
 
 /** The kinds the web can show. The type check below fails if the server gains or loses one. */
-export const NODE_KINDS = ['doc', 'sheet', 'database', 'app'] as const
+export const NODE_KINDS = ['doc', 'database', 'app'] as const
 export type NodeKind = (typeof NODE_KINDS)[number]
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false
 const kindsMatchServer: Same<NodeKind, ServerNodeKind> = true
@@ -21,7 +21,7 @@ const toolsMatchServer: Same<Tool, BuiltInTool> = true
 void toolsMatchServer
 
 /** The kinds of which one node can be looked at in a restore point and put back. Checked the same way. */
-const RESTORABLE_KINDS = ['doc', 'sheet', 'database'] as const
+const RESTORABLE_KINDS = ['doc', 'database'] as const
 const restorableMatchServer: Same<(typeof RESTORABLE_KINDS)[number], RestorableKind> = true
 void restorableMatchServer
 

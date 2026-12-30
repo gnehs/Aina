@@ -4,7 +4,6 @@ import type { WebWords, WrittenData } from '../text'
 
 const kindName: Record<NodeKind, string> = {
   doc: 'Document',
-  sheet: 'Spreadsheet',
   database: 'Database',
   app: 'App',
 }
@@ -527,7 +526,7 @@ export const text: WebWords = {
       /** Several of the lines below, for one change. */
       several: (said: readonly string[]) => said.map((s, i) => (i ? lower(s) : s)).join('; '),
       create: (title: string) => `Created “${title}”`,
-      imported: (name: string, amount: number, kind: NodeKind) =>
+      imported: (name: string, amount: number, kind: NodeKind | 'sheet') =>
         `Imported from “${name}” (${count(amount, kind === 'sheet' ? 'cell' : kind === 'database' ? 'row' : 'block')})`,
       rename: (from: string, to: string) => `Renamed “${from}” to “${to}”`,
       addDoc: (title: string) => `Added a document to the row “${title}”`,
@@ -707,7 +706,7 @@ export const text: WebWords = {
     rewind: 'Roll back to here',
     view: 'View pages',
     viewTitle: (point: string) => `Pages at ${point}`,
-    viewReadOnly: 'Read-only. Open a document, spreadsheet or database to see what it held then.',
+    viewReadOnly: 'Read-only. Open a document or database to see what it held then.',
     viewEmpty: 'The project was empty then.',
     back: 'Back to restore points',
     empty: 'No restore points yet',
@@ -777,55 +776,10 @@ export const text: WebWords = {
     samples: 'Or start from a sample',
     sample: {
       welcome: { name: 'Welcome', hint: 'How to connect an AI agent, and what you can do' },
-      travel: { name: 'Travel', hint: 'A made-up trip to Hokkaido: an app, a database, a cost sheet and documents' },
+      travel: { name: 'Travel', hint: 'A made-up trip to Hokkaido: an app, a database and documents' },
       food: { name: 'Food map', hint: 'A map of made-up award winners. The first open downloads about 130 MB' },
     },
     addingSample: 'Creating…',
-  },
-
-  sheet: {
-    label: 'Spreadsheet',
-    loading: 'Loading…',
-    loadFailed: 'Couldn’t open the spreadsheet.',
-    retry: 'Try again',
-    waiting: 'Not saved yet, retrying',
-    waitingBody: 'The server isn’t responding. You can keep editing cells. They’ll be saved once it’s back.',
-    unsupported: {
-      title: 'Not available here',
-      body: 'Spreadsheets in Aina don’t have protected ranges, table themes or named ranges.',
-    },
-    notWhileOffline: {
-      title: 'Not connected yet. Don’t move rows, columns or tabs',
-      body: 'Your earlier changes aren’t saved yet. If you move things now, cells you change later may not line up with other people’s. Try again once you’re connected.',
-    },
-    lost: {
-      title: 'Some changes weren’t saved',
-      elsewhere: 'Some changes were rejected after you left the spreadsheet. Go back to it to see them.',
-      why: {
-        conflict:
-          'Someone changed the same place first, or a row or column used in a formula was just moved. You’re now seeing the latest contents.',
-        moved:
-          'An earlier insert, delete or move of rows or columns failed. The positions you changed after it no longer match, so they weren’t saved.',
-        refused: (message: string) => `The server didn’t accept it: ${message}`,
-      },
-      retype: 'If you still need them, make these changes again.',
-      more: (n: number) => `${n.toLocaleString('en')} more. Copy to get all of them`,
-      copy: 'Copy',
-      copied: 'Copied',
-      copyFailed: 'Couldn’t copy. Select the text instead',
-      dismiss: 'OK',
-      cleared: '(cleared)',
-      note: (value: string) => `Note: ${value}`,
-      kinds: {
-        structure: 'Inserting, deleting or moving rows or columns',
-        merges: 'Merging or unmerging cells',
-        dims: 'Row height, column width or hiding',
-        settings: 'Tab name, freezing or appearance',
-        tabs: 'Adding, deleting or reordering tabs',
-        note: 'Deleting or moving a note',
-        validation: 'Dropdowns or checkboxes',
-      },
-    },
   },
 
   files: {
@@ -1262,7 +1216,7 @@ export const text: WebWords = {
     },
     paste: {
       title: 'Paste',
-      hint: 'Paste what you copied from a spreadsheet or another database into the box below.',
+      hint: 'Paste what you copied from Excel, Google Sheets or another database into the box below.',
       box: 'Paste here',
       cancel: 'Cancel',
       submit: 'Paste',
@@ -2390,7 +2344,7 @@ export const text: WebWords = {
       notLive:
         'This app isn’t published yet. Once it is, you’ll get a list of the data it reads, and visitors see that data only after you allow it.',
       added: 'New',
-      kinds: { database: 'Database', doc: 'Document', sheet: 'Spreadsheet', file: 'File', own: 'Files' },
+      kinds: { database: 'Database', doc: 'Document', file: 'File', own: 'Files' },
       /** The list has none of the app's own files yet. */
       ownLater:
         'This app hasn’t saved any files of its own yet. Visitors won’t see the ones it saves later until you come back, review them and allow it.',
@@ -2827,7 +2781,7 @@ export const text: WebWords = {
       'People with the link can view this page and the pages under it without an account, including pages added, moved in or restored later. Contents that link to other pages aren’t shown.',
     projectTitle: 'Share the whole project',
     projectShows: 'They can see all pages, including ones added or restored later. For apps, only the name is shown.',
-    also: 'Hidden contents can be read too: hidden columns and filtered-out rows in databases, and hidden tabs, columns and rows in spreadsheets. Files used on the pages can be downloaded.',
+    also: 'Hidden contents can be read too: hidden columns and filtered-out rows in databases. Files used on the pages can be downloaded.',
     library: 'Also show the project’s Files',
     libraryHint: 'Every file in there can be viewed and downloaded',
     unseen: (names: readonly string[], total: number) => {
@@ -3586,7 +3540,7 @@ export const text: WebWords = {
     unknown: 'Can’t be measured now',
     partial: 'Part of it can’t be measured now and isn’t in the total',
     parts: {
-      content: 'Content (docs, sheets, databases)',
+      content: 'Content (docs, databases)',
       files: 'File library (with old versions and trash)',
       history: 'Change history',
       points: 'Restore points',

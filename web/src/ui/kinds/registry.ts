@@ -1,19 +1,14 @@
 import { isNodeKind, type NodeId, type NodeKind, type ProjectId, type Tool } from '../../domain'
 import { type Chunk, chunk } from '../OnDemand'
 import { docWords } from './doc/words'
-import { sheetWords } from './sheet/words'
-
-/** An editor from a package, and that package's words in the language of the page. */
-const withWords = async <T>(view: Promise<T>, words: { bring: () => Promise<void> }): Promise<T> =>
-  (await Promise.all([view, words.bring()]))[0]
 
 /**
- * One chunk per kind, loaded when a node of that kind opens. Heavy editors (the spreadsheet alone is
- * 1.4 MB compressed) must never land in the shell's own bundle: add them here, not as static imports.
+ * One chunk per kind, loaded when a node of that kind opens. Heavy editors
+ * must never land in the shell's own bundle: add them here, not as static imports.
  */
 export const kindViews: Record<NodeKind, Chunk> = {
-  doc: chunk(() => withWords(import('./doc'), docWords)),
-  sheet: chunk(() => withWords(import('./sheet'), sheetWords)),
+  // The editor comes from a package, whose words in the language of the page come with it.
+  doc: chunk(async () => (await Promise.all([import('./doc'), docWords.bring()]))[0]),
   database: chunk(() => import('./database')),
   app: chunk(() => import('./app')),
 }
@@ -59,7 +54,6 @@ type Ahead = (projectId: ProjectId, nodeId: NodeId) => unknown
 /** Reads what is in a node before it is on the screen. It comes with the kind's editor. */
 export const kindAhead: Partial<Record<NodeKind, () => Promise<Ahead>>> = {
   doc: () => import('./doc').then((m) => m.ahead),
-  sheet: () => import('./sheet').then((m) => m.ahead),
   database: () => import('./database').then((m) => m.ahead),
   app: () => import('./app').then((m) => m.ahead),
 }
@@ -70,7 +64,6 @@ export const kindAhead: Partial<Record<NodeKind, () => Promise<Ahead>>> = {
  */
 export const kindLayouts: Record<NodeKind, 'page' | 'fill'> = {
   doc: 'page',
-  sheet: 'fill',
   database: 'fill',
   app: 'fill',
 }

@@ -68,12 +68,12 @@ const whenIdle = () =>
 /** After opening a page, so that its own content comes first. */
 const SETTLE_MS = 1500
 
-/** Fetches code one piece at a time in quiet moments: `first`, then the editors of these kinds, the spreadsheet last. */
+/** Fetches code one piece at a time in quiet moments: `first`, then the editors of these kinds. */
 export function warmUp(first: readonly (() => Promise<void>)[], kinds: readonly string[]): () => void {
   let live = true
   const run = async () => {
     if (!mayFetchMore()) return
-    const editors: Chunk[] = (['doc', 'database', 'app', 'sheet'] as const).flatMap((k) =>
+    const editors: Chunk[] = (['doc', 'database', 'app'] as const).flatMap((k) =>
       kinds.includes(k) ? [kindViews[k], ...(kindDetails[k] ? [kindDetails[k]] : [])] : [],
     )
     for (const fetch of [...first, ...[filesPage, ...editors].map((of) => () => preload(of))]) {

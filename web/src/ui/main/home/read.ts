@@ -2,27 +2,13 @@
 import { api } from '../../../api/client'
 import type { Output } from '../../../api/contract'
 import type { TreeNode } from '../../../domain'
-import { language } from '../../../language'
 
 export type Line = {
   readonly as: 'heading' | 'text' | 'item' | 'todo' | 'done' | 'picture'
   readonly text: string
 }
-export type Cell = {
-  readonly text: string
-  /** A number whose format the server does not say: it may be a date or a time. */
-  readonly bare?: boolean
-  readonly row: number
-  readonly col: number
-  readonly rows: number
-  readonly cols: number
-  readonly background?: string | undefined
-  readonly color?: string | undefined
-  readonly bold?: boolean | undefined
-}
 export type Look =
   | { readonly kind: 'doc'; readonly lines: readonly Line[] }
-  | { readonly kind: 'sheet'; readonly columns: number; readonly cells: readonly Cell[] }
   | {
       readonly kind: 'database'
       readonly rows: readonly { readonly id: string; readonly name: string; readonly tags: readonly string[] }[]
@@ -46,13 +32,9 @@ function lane(width: number) {
     }
   }
 }
-const light = lane(3)
-/** Reading a sheet may calculate its formulas on the server. */
-const heavy = lane(1)
+const inTurn = lane(3)
 
 const LINES = 12
-const ROWS = 12
-const COLUMNS = 6
 
 type Block = { type?: unknown; props?: Record<string, unknown>; content?: unknown }
 
@@ -82,56 +64,6 @@ async function readDoc({ projectId, id: nodeId }: TreeNode): Promise<Look | null
     if (line && lines.push(line) === LINES) break
   }
   return lines.length ? { kind: 'doc', lines } : null
-}
-
-const letters = (n: number): string =>
-  n < 0 ? '' : letters(Math.floor(n / 26) - 1) + String.fromCharCode(65 + (n % 26))
-function placeOf(a1: string) {
-  const [, col = 'A', row = '1'] = /^([A-Z]+)(\d+)$/.exec(a1) ?? []
-  return { col: [...col].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0) - 1, row: Number(row) - 1 }
-}
-const corners = (range: string) => {
-  const [from = 'A1', to = from] = range.split(':')
-  return [placeOf(from), placeOf(to)] as const
-}
-
-/** Dates and times are stored as numbers, and in between are amounts that look the same: those are drawn, not written. */
-const sayable = (n: number) => (Number.isInteger(n) ? Math.abs(n) < 40_000 || Math.abs(n) > 60_000 : Math.abs(n) >= 1)
-
-async function readSheet({ projectId, id: nodeId }: TreeNode): Promise<Look | null> {
-  const at = { projectId, nodeId }
-  const sheet = await api.call('sheet.read', at)
-  const tab = 'tabs' in sheet ? sheet.tabs?.[0] : undefined
-  if (!tab?.used) return null
-  const [from, to] = corners(tab.used)
-  const columns = Math.min(COLUMNS, to.col - from.col + 1)
-  const last = { col: from.col + columns - 1, row: Math.min(from.row + ROWS - 1, to.row) }
-  const range = `${letters(from.col)}${from.row + 1}:${letters(last.col)}${last.row + 1}`
-  const part = await api.call('sheet.read', { ...at, tab: tab.name, range })
-  if (!('values' in part)) return null
-  const merged = new Map(part.merges.map((m) => [m.split(':')[0], corners(m)]))
-  const covered = new Set<string>()
-  const vague = part.values[0]?.map((_, c) => part.values.some((r) => typeof r[c] === 'number' && !sayable(r[c])))
-  const cells: Cell[] = []
-  part.values.forEach((line, r) => {
-    line.forEach((value, c) => {
-      const name = `${letters(from.col + c)}${from.row + r + 1}`
-      if (covered.has(name)) return
-      const end = merged.get(name)?.[1]
-      const rows = end ? Math.min(end.row, last.row) - from.row - r + 1 : 1
-      const cols = end ? Math.min(end.col, last.col) - from.col - c + 1 : 1
-      for (let y = 0; y < rows; y++)
-        for (let x = 0; x < cols; x++) covered.add(`${letters(from.col + c + x)}${from.row + r + y + 1}`)
-      const style = part.styles[name]
-      const empty = value === null || value === ''
-      if (empty && !style?.background) return
-      const bare = typeof value === 'number' && vague?.[c]
-      const text =
-        empty || bare ? '' : typeof value === 'number' ? value.toLocaleString(language) : String(value).slice(0, 60)
-      cells.push({ text, ...(bare && { bare }), row: r + 1, col: c + 1, rows, cols, ...style })
-    })
-  })
-  return cells.length ? { kind: 'sheet', columns, cells } : null
 }
 
 async function readDatabase({ projectId, id: nodeId }: TreeNode): Promise<Look | null> {
@@ -165,7 +97,6 @@ async function readCover(node: TreeNode): Promise<Look | null> {
 
 const readers: Record<string, (node: TreeNode) => Promise<Look | null>> = {
   doc: readDoc,
-  sheet: readSheet,
   database: readDatabase,
   app: readCover,
 }
@@ -183,8 +114,7 @@ export async function readLook(node: TreeNode, stamp: string, wanted: () => bool
   const kept = looks.get(node.id)
   if (!read) return null
   if (kept?.stamp === stamp) return kept.value
-  const run = node.kind === 'sheet' ? heavy : light
-  return run(wanted, async () => {
+  return inTurn(wanted, async () => {
     const value = await read(node).catch(() => null)
     looks.delete(node.id)
     looks.set(node.id, { stamp, value })
@@ -201,7 +131,7 @@ const apps = new Map<string, { readonly stamp: string; readonly app: Promise<App
 export function readApp({ projectId, id: nodeId }: TreeNode, stamp: string): Promise<App | null> {
   const kept = apps.get(nodeId)
   if (kept?.stamp === stamp) return kept.app
-  const app = light(
+  const app = inTurn(
     () => true,
     () => api.call('apps.get', { projectId, nodeId }).catch(() => null),
   )
@@ -211,7 +141,7 @@ export function readApp({ projectId, id: nodeId }: TreeNode, stamp: string): Pro
 
 /** Not kept: what was chosen or suggested a moment ago is what counts. */
 export function readConnections({ projectId, id: nodeId }: TreeNode): Promise<Output<'apps.connections'> | null> {
-  return light(
+  return inTurn(
     () => true,
     () => api.call('apps.connections', { projectId, nodeId }).catch(() => null),
   )

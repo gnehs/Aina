@@ -4,7 +4,6 @@ import type { AgentAccess, NodeKind, SecurityActor, SecurityEventKind } from './
 
 const kindName: Record<NodeKind, string> = {
   doc: '文件',
-  sheet: '試算表',
   database: '資料庫',
   app: 'APP',
 }
@@ -512,7 +511,7 @@ export const text = {
       /** Several of the lines below, for one change. */
       several: (said: readonly string[]) => said.join('；'),
       create: (title: string) => `建立「${title}」`,
-      imported: (name: string, amount: number, kind: NodeKind) =>
+      imported: (name: string, amount: number, kind: NodeKind | 'sheet') =>
         `從「${name}」匯入（${amount.toLocaleString('zh-TW')} ${kind === 'sheet' ? '格' : kind === 'database' ? '列' : '段'}）`,
       rename: (from: string, to: string) => `把「${from}」改名為「${to}」`,
       addDoc: (title: string) => `替「${title}」這一列新增內文`,
@@ -676,7 +675,7 @@ export const text = {
     rewind: '倒回到這裡',
     view: '看看當時',
     viewTitle: (point: string) => `${point}有的頁面`,
-    viewReadOnly: '不能編輯。點文件、試算表或資料庫，看當時的內容。',
+    viewReadOnly: '不能編輯。點文件或資料庫，看當時的內容。',
     viewEmpty: '當時這個專案是空的。',
     back: '回到還原點列表',
     empty: '還沒有還原點',
@@ -746,50 +745,10 @@ export const text = {
     samples: '或從範例開始',
     sample: {
       welcome: { name: '歡迎', hint: '怎麼把 AI 夥伴接上來、可以做哪些事' },
-      travel: { name: '旅行', hint: '北海道行程的 APP、資料庫、旅費試算表和文件，內容是虛構的' },
+      travel: { name: '旅行', hint: '北海道行程的 APP、資料庫和文件，內容是虛構的' },
       food: { name: '美食地圖', hint: '得獎店家的地圖，示範資料是虛構的。第一次打開要連網路準備地圖，約 130 MB' },
     },
     addingSample: '建立中…',
-  },
-
-  sheet: {
-    label: '試算表',
-    loading: '讀取中…',
-    loadFailed: '試算表打不開。',
-    retry: '再試一次',
-    waiting: '還沒存到，正在重試',
-    waitingBody: '伺服器沒有回應。可以繼續改格子，連上後會自動存。',
-    unsupported: { title: '這裡沒有這個功能', body: 'Aina 的試算表不能設定保護範圍、表格主題和名稱範圍。' },
-    notWhileOffline: {
-      title: '還沒連上，先不要搬動列、欄或工作表',
-      body: '之前的修改還沒存到。這時候搬動，之後改的格子可能對不上別人的內容。連上後再做一次。',
-    },
-    lost: {
-      title: '有修改沒有存到',
-      elsewhere: '你離開試算表之後，有些修改被退回。回到那張試算表可以看到內容。',
-      why: {
-        conflict: '別人先改了同一個地方，或公式引用的列、欄剛被搬動。畫面已經換成最新的內容。',
-        moved: '前面插入、刪除或搬動列欄的操作沒有成功，之後改的位置對不上，所以沒有存。',
-        refused: (message: string) => `伺服器沒有接受：${message}`,
-      },
-      retype: '還需要的話，請照下面的內容再改一次。',
-      more: (n: number) => `還有 ${n} 項，複製可以拿到全部`,
-      copy: '複製內容',
-      copied: '已複製',
-      copyFailed: '不能自動複製，請選取文字',
-      dismiss: '知道了',
-      cleared: '（清空）',
-      note: (value: string) => `備註：${value}`,
-      kinds: {
-        structure: '插入、刪除或搬動列欄',
-        merges: '合併或取消合併儲存格',
-        dims: '列高、欄寬或隱藏',
-        settings: '工作表名稱、凍結或外觀',
-        tabs: '新增、刪除或排列工作表',
-        note: '刪除或搬動備註',
-        validation: '下拉選單或核取方塊',
-      },
-    },
   },
 
   files: {
@@ -1217,7 +1176,7 @@ export const text = {
     },
     paste: {
       title: '貼上',
-      hint: '在下面的框裡貼上從試算表或其他資料庫複製的內容。',
+      hint: '在下面的框裡貼上從 Excel、Google Sheets 或其他資料庫複製的內容。',
       box: '貼在這裡',
       cancel: '取消',
       submit: '貼上',
@@ -2276,7 +2235,7 @@ export const text = {
       exposesNothing: '這個 APP 不讀這個專案的任何資料。',
       notLive: '這個 APP 還沒有上線。上線後，它要讀的資料會先列給你看，你同意之後訪客才看得到。',
       added: '新增',
-      kinds: { database: '資料庫', doc: '文件', sheet: '試算表', file: '檔案', own: '檔案' },
+      kinds: { database: '資料庫', doc: '文件', file: '檔案', own: '檔案' },
       /** The list has none of the app's own files yet. */
       ownLater: '這個 APP 還沒有存過自己的檔案。之後存的檔案訪客看不到，要你回來看過、同意才行。',
       ownHidden: '訪客看不到這個 APP 自己存的檔案。',
@@ -2679,7 +2638,7 @@ export const text = {
       '有連結的人不用帳號就能看這一頁和它底下的頁面，包括以後加的、移進來的和救回來的。連到其他頁面的內容不會顯示。',
     projectTitle: '分享整個專案',
     projectShows: '看得到所有頁面，包括以後加的和救回來的。APP 只顯示名稱。',
-    also: '隱藏的內容也讀得到：資料庫裡隱藏的欄位和篩掉的列，試算表裡隱藏的工作表、欄和列。頁面用到的檔案可以下載。',
+    also: '隱藏的內容也讀得到：資料庫裡隱藏的欄位和篩掉的列。頁面用到的檔案可以下載。',
     library: '也顯示專案的「檔案」',
     libraryHint: '裡面每個檔案都能看和下載',
     /** The first few by name, and how many there are when that is more. */
@@ -3407,7 +3366,7 @@ export const text = {
     unknown: '現在量不到',
     partial: '有一部分現在量不到，沒有算進總量',
     parts: {
-      content: '內容（文件、試算表、資料庫）',
+      content: '內容（文件、資料庫）',
       files: '檔案庫（含舊版本和垃圾桶）',
       history: '修改紀錄',
       points: '還原點',

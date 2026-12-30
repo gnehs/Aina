@@ -161,7 +161,7 @@ function FocusBox({ label, children }: { label: string; children: React.ReactNod
 }
 
 /**
- * A placeholder for a sheet, database, dashboard or app shown inside a doc. In Markdown it is an image
+ * A placeholder for a database, dashboard or app shown inside a doc. In Markdown it is an image
  * line with an `aina://` address (decision 15-1 section 3); here it is a card that opens the node. Its
  * title is the node's own, looked up when shown, never stored in the doc.
  */
@@ -169,7 +169,7 @@ const embedSpec = createReactBlockSpec(
   {
     type: 'embed',
     propSchema: {
-      kind: { default: 'sheet', values: EMBED_KINDS },
+      kind: { default: 'database', values: EMBED_KINDS },
       target: { default: '' },
       view: { default: '' },
     },

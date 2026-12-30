@@ -94,7 +94,7 @@ export type LinkTarget = { readonly projectId: ProjectId; readonly nodeId: NodeI
 let linkTarget: LinkTarget | null = null
 
 /** What a view link of its own can show the content of. */
-export const canLink = (kind: string) => kind === 'sheet' || kind === 'database' || kind === 'doc'
+export const canLink = (kind: string) => kind === 'database' || kind === 'doc'
 
 export function openLink(target: LinkTarget) {
   linkTarget = target

@@ -236,7 +236,7 @@ function describeFiles(c: Change): string {
   }
 }
 
-/** A sheet write's detail, recorded at write time: structure changes and the A1 addresses of cells. */
+/** Only old history has these: a sheet write's structure changes in words, and the A1 addresses of its cells. */
 function describeSheet({ structure, cells, cellCount }: SheetDetail): string {
   const d = text.history.describe
   // Formula references rewritten by a row insert are not news; name cells only for plain edits.

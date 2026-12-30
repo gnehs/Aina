@@ -33,7 +33,7 @@ export function useShown(): Shown | null {
 }
 
 /** What a screen reads its content with. The server names the same ones in registry.ts, kind by kind. */
-type ScreenRead = 'doc.blocks' | 'sheet.load' | 'database.rows' | 'database.table_names'
+type ScreenRead = 'doc.blocks' | 'database.rows' | 'database.table_names'
 
 /** A screen's read, from now or, with `at`, from that restore point. */
 export async function readScreen<A extends ScreenRead>(

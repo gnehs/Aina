@@ -4,7 +4,6 @@ import type { WebWords, WrittenData } from '../text'
 
 const kindName: Record<NodeKind, string> = {
   doc: 'ドキュメント',
-  sheet: 'スプレッドシート',
   database: 'データベース',
   app: 'アプリ',
 }
@@ -521,7 +520,7 @@ export const text: WebWords = {
       /** Several of the lines below, for one change. */
       several: (said: readonly string[]) => said.join('、'),
       create: (title: string) => `「${title}」を作成`,
-      imported: (name: string, amount: number, kind: NodeKind) =>
+      imported: (name: string, amount: number, kind: NodeKind | 'sheet') =>
         `「${name}」からインポート（${count(amount)}${kind === 'sheet' ? 'セル' : kind === 'database' ? '行' : 'ブロック'}）`,
       addDoc: (title: string) => `「${title}」の行に本文を追加`,
       rename: (from: string, to: string) => `「${from}」の名前を「${to}」に変更`,
@@ -701,7 +700,7 @@ export const text: WebWords = {
     rewind: 'ここに巻き戻す',
     view: '当時の内容を見る',
     viewTitle: (point: string) => `${point}のページ`,
-    viewReadOnly: '編集はできません。ドキュメント、スプレッドシート、データベースを押すと、当時の内容を見られます。',
+    viewReadOnly: '編集はできません。ドキュメントかデータベースを押すと、当時の内容を見られます。',
     viewEmpty: '当時、このプロジェクトは空でした。',
     back: '復元ポイントの一覧に戻る',
     empty: '復元ポイントはまだありません',
@@ -771,55 +770,10 @@ export const text: WebWords = {
     samples: 'またはサンプルから始める',
     sample: {
       welcome: { name: 'ようこそ', hint: 'AIエージェントのつなぎ方と、できること' },
-      travel: { name: '旅行', hint: '架空の北海道旅行。APP、データベース、費用の表、ドキュメント' },
+      travel: { name: '旅行', hint: '架空の北海道旅行。APP、データベース、ドキュメント' },
       food: { name: 'グルメマップ', hint: '架空の受賞店の地図。初回は地図を約130 MBダウンロードします' },
     },
     addingSample: '作成中…',
-  },
-
-  sheet: {
-    label: 'スプレッドシート',
-    loading: '読み込み中…',
-    loadFailed: 'スプレッドシートを開けません。',
-    retry: '再試行',
-    waiting: 'まだ保存できていません。再試行しています',
-    waitingBody: 'サーバーから応答がありません。編集は続けられます。接続が戻ると自動で保存します。',
-    unsupported: {
-      title: 'この機能はありません',
-      body: 'Ainaのスプレッドシートでは、保護範囲、テーブルのテーマ、名前付き範囲を設定できません。',
-    },
-    notWhileOffline: {
-      title: '接続が戻るまで、行、列、シートを動かさないでください',
-      body: '前の変更がまだ保存されていません。今動かすと、このあと編集するセルがほかの人の内容とずれることがあります。接続が戻ってからもう一度操作してください。',
-    },
-    lost: {
-      title: '保存できなかった変更があります',
-      elsewhere:
-        'スプレッドシートを離れたあと、一部の変更が受け付けられませんでした。そのシートに戻ると内容を確認できます。',
-      why: {
-        conflict:
-          'ほかの人が先に同じ場所を変更したか、数式が参照する行や列が移動しました。画面は最新の内容に更新済みです。',
-        moved: '先に行った行や列の挿入、削除、移動が失敗し、そのあとの変更の位置が合わないため、保存していません。',
-        refused: (message: string) => `サーバーが受け付けませんでした：${message}`,
-      },
-      retype: '必要な場合は、下の内容を見てもう一度入力してください。',
-      more: (n: number) => `ほか${n}件。コピーするとすべて取得できます`,
-      copy: '内容をコピー',
-      copied: 'コピーしました',
-      copyFailed: '自動でコピーできません。文字を選択してください',
-      dismiss: 'OK',
-      cleared: '（消去）',
-      note: (value: string) => `メモ：${value}`,
-      kinds: {
-        structure: '行や列の挿入、削除、移動',
-        merges: 'セルの結合または結合の解除',
-        dims: '行の高さ、列の幅、非表示',
-        settings: 'シート名、固定、外観',
-        tabs: 'シートの追加、削除、並べ替え',
-        note: 'メモの削除または移動',
-        validation: 'ドロップダウンまたはチェックボックス',
-      },
-    },
   },
 
   files: {
@@ -2378,7 +2332,6 @@ export const text: WebWords = {
       kinds: {
         database: 'データベース',
         doc: 'ドキュメント',
-        sheet: 'スプレッドシート',
         file: 'ファイル',
         own: 'ファイル',
       },
@@ -2818,7 +2771,7 @@ export const text: WebWords = {
       'リンクを知っている人は、アカウントなしでこのページとその下のページを見られます。今後追加、移動、復元したページも含みます。ほかのページにリンクした内容は表示されません。',
     projectTitle: 'プロジェクト全体を共有',
     projectShows: 'すべてのページが見えます。今後追加、復元したページも含みます。アプリは名前だけが表示されます。',
-    also: '非表示の内容も読めます。データベースの非表示の列と絞り込みで隠れた行、スプレッドシートの非表示のシート、列、行が含まれます。ページで使っているファイルはダウンロードできます。',
+    also: '非表示の内容も読めます。データベースの非表示の列と絞り込みで隠れた行が含まれます。ページで使っているファイルはダウンロードできます。',
     library: 'プロジェクトの「ファイル」も表示',
     libraryHint: 'すべてのファイルを見てダウンロードできます',
     unseen: (names: readonly string[], total: number) =>
@@ -3585,7 +3538,7 @@ export const text: WebWords = {
     unknown: '今は計測できません',
     partial: '今は計測できない分があり、合計に含まれていません',
     parts: {
-      content: 'コンテンツ（ドキュメント、スプレッドシート、データベース）',
+      content: 'コンテンツ（ドキュメント、データベース）',
       files: 'ファイルライブラリ（旧バージョンとゴミ箱を含む）',
       history: '変更履歴',
       points: '復元ポイント',
