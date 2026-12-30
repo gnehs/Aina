@@ -125,10 +125,11 @@ export default function Shell() {
 
   useEffect(() => void arrivesHere().catch(() => {}), [])
 
-  useEffect(workspace.watchProjects, [])
   useEffect(watchBrowsers, [])
   useEffect(watchNotices, [])
   useEffect(terminalActivity.watch, [])
+  // After them, so that its first question is about them as well.
+  useEffect(workspace.watchProjects, [])
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: the drawer and the panel do not turn into each other
   useEffect(() => setPanel('drawer', false), [wide])

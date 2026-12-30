@@ -3,9 +3,10 @@ import './browser.css'
 import { useState, useSyncExternalStore } from 'react'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
-import { refreshBrowsers, useBrowserActivity } from '../../../state/browsers'
+import { useBrowserActivity } from '../../../state/browsers'
 import { reportFailure } from '../../../state/feedback'
 import { openSettings, useRoute } from '../../../state/router'
+import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { type LiveView, useLive } from './live'
 import { AgentList, Log } from './Side'
@@ -33,7 +34,7 @@ function Body({ live, projectId }: { live: LiveView; projectId: ProjectId }) {
     setBusy(true)
     try {
       await work()
-      refreshBrowsers()
+      workspace.look()
     } catch (error) {
       reportFailure(error)
     } finally {

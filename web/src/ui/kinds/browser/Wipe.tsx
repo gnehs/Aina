@@ -1,7 +1,7 @@
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
-import { refreshBrowsers } from '../../../state/browsers'
 import { notify, reportFailure } from '../../../state/feedback'
+import { workspace } from '../../../state/workspace'
 import { text } from '../../../text'
 import { Confirm } from '../../share/parts'
 
@@ -28,7 +28,7 @@ export function Wipe({ projectId, open, onClose }: { projectId: ProjectId; open:
         onClose()
         void api.call('browser.wipe', { projectId }).then(() => {
           notify(t.wiped, { type: 'success' })
-          refreshBrowsers()
+          workspace.look()
           for (const told of cleared) told()
         }, reportFailure)
       }}

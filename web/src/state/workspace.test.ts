@@ -1,6 +1,6 @@
 /** The real workspace and API client, against a server this file plays: one project, changed behind the page's back. */
 import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
-import type { ProjectId } from '../domain'
+import type { NodeId, ProjectId } from '../domain'
 
 type Wire = {
   id: string
@@ -30,6 +30,10 @@ const server = {
   sections: [] as { id: string; name: string }[],
   filed: new Map<string, string>(),
   made: 0,
+  /** What waits for the person, which is its own mark here. */
+  waiting: 'a draft',
+  /** The clock of every page. */
+  written: 1,
 }
 const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
 const project = { id: projectId, name: '旅行', icon: null, role: 'owner', lifecycle: 'active', draft: null }
@@ -45,6 +49,8 @@ type Asked = {
   afterId?: string | null
   sectionId?: string | null
   projectIds?: string[]
+  told?: { notices?: string }
+  nodes?: { nodeId: string }[]
 }
 
 function answer(action: string, input: Asked) {
@@ -82,8 +88,18 @@ function answer(action: string, input: Asked) {
       if (input.sectionId) server.filed.set(input.projectId ?? '', input.sectionId)
       return { value: {} }
     }
-    case 'projects.versions':
-      return { value: { list: 'same', trees: { [projectId]: server.rev } } }
+    case 'projects.versions': {
+      const { notices: mark } = input.told ?? {}
+      const waiting = server.waiting
+      const now = mark !== waiting && { now: { waiting: [waiting], errors: [] } }
+      return {
+        value: {
+          ...{ list: 'same', faces: '', trees: { [projectId]: server.rev }, clocks: { [projectId]: server.rev } },
+          nodes: Object.fromEntries(input.nodes?.map((n) => [n.nodeId, server.written]) ?? []),
+          ...(mark !== undefined && { notices: { mark: waiting, ...now } }),
+        },
+      }
+    }
     case 'projects.get':
       return { value: { basis: server.rev, tree: server.nodes } }
     case 'projects.rename':
@@ -360,4 +376,39 @@ test('a section that could not be made is gone again, with its project back wher
   await soon()
   expect(shownSections()).toEqual([])
   expect(mods.getWorkspace().projects.every((p) => !p.sectionId)).toBe(true)
+})
+
+test('what waits for the person is told once, and again only when it is something else', async () => {
+  const told: unknown[] = []
+  const deaf = mods.workspace.hear('notices', ({ waiting }) => told.push(waiting[0]))
+  await look()
+  await look()
+  expect(told).toEqual(['a draft'])
+  server.waiting = 'a site'
+  server.offline = true
+  await look()
+  server.offline = false
+  await look()
+  await look()
+  expect(told).toEqual(['a draft', 'a site'])
+  expect(new Set(server.asked)).toEqual(new Set(['projects.versions']))
+  deaf()
+  server.waiting = 'a connection'
+  await look()
+  expect(told).toHaveLength(2)
+})
+
+test('the clock of a page is there while it is watched, and never an old one after that', async () => {
+  const page = 'a' as NodeId
+  const leave = mods.workspace.watchNode(projectId, page)
+  server.written = 7
+  await look()
+  expect(mods.getWorkspace().clocks[page]).toBe(7)
+  // An answer that comes after the page was left says nothing of it either.
+  const answer = holdBack('projects.versions')
+  await look()
+  leave()
+  await answer()
+  expect(mods.getWorkspace().clocks[page]).toBeUndefined()
+  expect(mods.getWorkspace().clocks[projectId]).toBe(server.rev)
 })

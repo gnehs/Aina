@@ -1,12 +1,10 @@
 /** Which projects have an agent in the browser, and which agents wait for the person, who is told. */
 import { createElement } from 'react'
-import { api } from '../api/client'
 import type { Output } from '../api/contract'
 import { text } from '../text'
 import { AgentAvatar } from '../ui/parts'
 import { createActivity } from './activity'
 import { notify, takeBack } from './feedback'
-import { offer } from './offered'
 import { getRoute, navigate, toolRoute } from './router'
 
 export type BrowserActivity = Output<'browser.overview'>['projects'][number]
@@ -49,11 +47,6 @@ function tellNeeds(projects: readonly BrowserActivity[]) {
   }
 }
 
-const activity = createActivity(async () => {
-  const answer = await api.call('browser.overview', {})
-  offer('browser', answer.offered)
-  return answer
-}, tellNeeds)
+const activity = createActivity('browser', tellNeeds)
 export const watchBrowsers = activity.watch
-export const refreshBrowsers = activity.refresh
 export const useBrowserActivity = activity.use

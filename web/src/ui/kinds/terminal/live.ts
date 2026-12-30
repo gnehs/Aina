@@ -6,7 +6,7 @@ import { useSyncExternalStore } from 'react'
 import type { FrameHead, TerminalCommand, TerminalDesk } from '../../../../../server/src/actions/terminal'
 import { api } from '../../../api/client'
 import type { ProjectId } from '../../../domain'
-import { terminalActivity } from '../../../state/terminals'
+import { workspace } from '../../../state/workspace'
 import { type LinkState, LiveSocket, sharedViews, useShared } from '../live-socket'
 import { keepPlaces, type Refused } from './blocked'
 import { pieces } from './input'
@@ -54,7 +54,7 @@ class TerminalView {
       },
       text: (m) => {
         const { state } = m as { state: TerminalDesk }
-        if (idsOf(state.running) !== idsOf(this.state.desk?.running)) terminalActivity.refresh()
+        if (idsOf(state.running) !== idsOf(this.state.desk?.running)) workspace.look()
         this.set({ desk: state, blocked: keepPlaces(this.state.blocked, state.inside?.blocked ?? []) })
       },
       bytes: (head, bytes) => this.draw(head as FrameHead, bytes),

@@ -1,5 +1,5 @@
 /**
- * What waits for the person and what went wrong, in every project (docs/decisions/76), asked while the page
+ * What waits for the person and what went wrong, in every project (docs/decisions/76), told while the page
  * is in front: the number in the sidebar and the page of notifications show the same answer.
  */
 import { useSyncExternalStore } from 'react'
@@ -7,8 +7,7 @@ import { api } from '../api/client'
 import type { Output } from '../api/contract'
 import { reportFailure } from './feedback'
 import { latest } from './latest'
-
-const POLL_MS = 5000
+import { workspace } from './workspace'
 
 export type Notices = Output<'notices.current'>
 export type WaitingNotice = Notices['waiting'][number]
@@ -36,18 +35,7 @@ export const refreshNotices = latest(async () => {
   }
 })
 
-export function watchNotices(): () => void {
-  const poll = () => {
-    if (document.visibilityState === 'visible') void refreshNotices()
-  }
-  poll()
-  const timer = setInterval(poll, POLL_MS)
-  document.addEventListener('visibilitychange', poll)
-  return () => {
-    clearInterval(timer)
-    document.removeEventListener('visibilitychange', poll)
-  }
-}
+export const watchNotices = () => workspace.hear('notices', (notices) => set({ notices, failed: false }))
 
 export const useNotices = () => useSyncExternalStore(subscribe, () => state)
 

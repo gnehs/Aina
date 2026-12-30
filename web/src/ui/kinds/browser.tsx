@@ -9,10 +9,9 @@ import type { FindStep } from '../../../../server/src/core/browse-view'
 import { movedBefore } from '../../../../server/src/core/tab-row'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
-import { refreshBrowsers } from '../../state/browsers'
 import { reportFailure } from '../../state/feedback'
 import { linkAnswered, useRoute } from '../../state/router'
-import { useWorkspace } from '../../state/workspace'
+import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { useMediaQuery } from '../hooks'
 import { Alone, NotReady } from './Alone'
@@ -203,7 +202,7 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
   // The mark in the tree follows at once what this page already knows.
   const standing = desk?.agents.map((a) => `${a.state} ${a.acting} ${!!a.help} ${a.approvals.length}`).join() ?? ''
   // biome-ignore lint/correctness/useExhaustiveDependencies: asked again when an agent's standing changes
-  useEffect(refreshBrowsers, [standing])
+  useEffect(workspace.look, [standing])
 
   const [narrow, setNarrow] = useState(false)
   useEffect(() => {
@@ -260,7 +259,7 @@ function Pane({ live, projectId, retired, show }: PaneProps & { live: LiveView }
     setBusy(true)
     try {
       await work()
-      refreshBrowsers()
+      workspace.look()
     } catch (error) {
       reportFailure(error)
     } finally {

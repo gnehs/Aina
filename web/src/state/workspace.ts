@@ -73,7 +73,10 @@ export type WorkspaceState = {
   /** The section whose name is being typed; `new`: one that is not made until it has a name. */
   readonly namingSection: SectionId | 'new' | null
   readonly trees: Readonly<Record<string, TreeState>>
-  /** By project: moves with any write in it. What shows a page's content reads it again when this does. */
+  /**
+   * By project: moves with any write in it. What shows a page's content reads it again when this does. By node, for
+   * a page that is watched (`watchNode`): with any write in that page.
+   */
   readonly clocks: Readonly<Record<string, number>>
   /** Row keys (`p:<id>` or `n:<id>`) open in the sidebar. Kept on this device. */
   readonly expanded: readonly string[]
@@ -405,15 +408,44 @@ const catchUp = (projectId: ProjectId, changedAt: number) =>
 /** The projects a calendar on the screen is about, each with how many places ask for it. */
 const followed = new Map<ProjectId, number>()
 
+/** The page on the screen, for as long as it follows what others write in it. */
+const watched = new Map<NodeId, ProjectId>()
+
+/** What the question is about besides, each as its own action answers it. */
+export type News = {
+  browser: Output<'browser.overview'>
+  terminal: Output<'terminal.overview'>
+  notices: Output<'notices.current'>
+}
+/** Who takes the news of each, and the mark of what they were last told. */
+type Hearing<K extends keyof News> = { mark: string; readonly take: (now: News[K]) => void }
+const hearing: { [K in keyof News]?: Hearing<K> } = {}
+
+function tell<K extends keyof News>(what: K, said: { readonly mark: string; readonly now?: News[K] } | undefined) {
+  const who: Hearing<K> | undefined = hearing[what]
+  if (!who || !said) return
+  who.mark = said.mark
+  if (said.now) who.take(said.now)
+}
+
 /** One small question about everything on the screen; only what changed is read. */
 const readChanged = latest(async () => {
   const trees = state.projects.map((p) => p.id).filter((id) => readyTree(id))
-  const clocks = [...followed.keys()]
-  const now = await api.call('projects.versions', { trees, faces: facesAt, ...(clocks.length && { clocks }) })
+  const now = await api.call('projects.versions', {
+    trees,
+    faces: facesAt,
+    clocks: [...followed.keys()],
+    nodes: [...watched].map(([nodeId, projectId]) => ({ projectId, nodeId })),
+    told: Object.fromEntries(Object.entries(hearing).map(([what, { mark }]) => [what, mark])),
+  })
   if (state.status !== 'ready') return
   facesAt = now.faces
   if (now.images) tookFaces(now.images)
-  tookClocks(now.clocks)
+  tell('browser', now.browser)
+  tell('terminal', now.terminal)
+  tell('notices', now.notices)
+  const nodes = Object.entries(now.nodes).filter(([id]) => watched.has(id as NodeId))
+  tookClocks({ ...now.clocks, ...Object.fromEntries(nodes) })
   for (const id of trees) void catchUp(id, now.trees[id] ?? 0)
   if (now.list === listed) return
   await readProjects()
@@ -421,7 +453,7 @@ const readChanged = latest(async () => {
   if (!making) listed = now.list
 })
 
-function tookClocks(clocks: Readonly<Record<string, number>> = {}) {
+function tookClocks(clocks: Readonly<Record<string, number>>) {
   if (Object.entries(clocks).some(([id, at]) => state.clocks[id] !== at))
     set((s) => ({ clocks: { ...s.clocks, ...clocks } }))
 }
@@ -561,13 +593,38 @@ export const workspace = {
    */
   watchProjects(): () => void {
     const poll = () => {
-      if (document.visibilityState === 'visible') readChanged().catch(() => {})
+      if (document.visibilityState === 'visible') workspace.look()
     }
+    poll()
     const timer = setInterval(poll, WATCH_MS)
     document.addEventListener('visibilitychange', poll)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', poll)
+    }
+  },
+
+  /** Asks what is new now, after something was done that shows elsewhere on the page. */
+  look() {
+    readChanged().catch(() => {})
+  },
+
+  /** Has `take` told how this is, and again whenever it is otherwise, until the function returned is called. */
+  hear<K extends keyof News>(what: K, take: (now: News[K]) => void): () => void {
+    const mine: { [P in K]?: Hearing<P> } = hearing
+    mine[what] = { mark: '', take }
+    return () => {
+      delete hearing[what]
+    }
+  },
+
+  /** Has the clock of this page kept up to date, until the function returned is called. */
+  watchNode(projectId: ProjectId, nodeId: NodeId): () => void {
+    watched.set(nodeId, projectId)
+    return () => {
+      watched.delete(nodeId)
+      // One that nobody keeps up to date would say later on that nothing was written.
+      set(({ clocks: { [nodeId]: _, ...clocks } }) => ({ clocks }))
     }
   },
 
