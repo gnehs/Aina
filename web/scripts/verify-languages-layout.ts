@@ -740,8 +740,7 @@ async function lookAt({ l, width, row, step }: Job, port: number) {
       const { tree } = await call<Tree>(page, 'projects.get', { projectId: id })
       // The sample trip is the one with more than one doc.
       const whole = tree.filter((n) => n.kind === 'doc').length > 1
-      for (const n of tree.filter((n) => n.kind !== 'sheet'))
-        paths[whole ? n.kind : `welcome-${n.kind}`] = `/p/${id}/n/${n.id}`
+      for (const n of tree) paths[whole ? n.kind : `welcome-${n.kind}`] = `/p/${id}/n/${n.id}`
       if (whole) {
         const page = `/p/${id}`
         const more = {

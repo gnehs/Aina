@@ -1057,6 +1057,8 @@ async function timeMachine(p: Part, invite: Invite) {
   })
 
   await step('倒回可以復原', async () => {
+    // The card of what came back reads it in two steps, and it goes again here.
+    await hasRead(page)
     await page.locator('.aina-toast', { hasText: '已倒回' }).getByRole('button', { name: '復原' }).click()
     await page.getByText('已回到倒回之前').first().waitFor()
     await openSidebar(page)
