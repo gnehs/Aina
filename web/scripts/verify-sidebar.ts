@@ -405,7 +405,7 @@ async function putAway(port: number) {
     await resizes('資料庫時間軸', '.db-timeline', 'database')
   })
 
-  await step(page, '收起時有新草稿：切換按鈕有圓點，面板裡打開後消失', async () => {
+  await step(page, '收起時有新草稿：切換按鈕有圓點，啟用後消失', async () => {
     await page.goto(at(nodes.doc ?? ''))
     // The shortcut is heard once the workspace is drawn.
     await page.locator('.titlebar').waitFor()
@@ -422,11 +422,16 @@ async function putAway(port: number) {
     const draft = must(await tool<{ id: string }>(mcp, 'create_project', { name: '讀書會書單', reason: '整理一下' })).id
     await mcp.close()
     await switcher.locator('.new-dot').waitFor()
-    assert((await switcher.getAttribute('aria-label')) === `${name}，切換專案和頁面，有新草稿`, 'the dot is read')
+    // A draft waits for its owner (docs/decisions/76) until it is kept, opened or not.
+    await until(
+      'the dot is read',
+      async () => (await switcher.getAttribute('aria-label')) === `${name}，切換專案和頁面，有事等你處理`,
+    )
     await openPanel()
     await row(`p:${draft}`).click()
     await closed()
     await page.getByRole('heading', { level: 1, name: '讀書會書單' }).waitFor()
+    await page.locator('#main').getByRole('button', { name: '啟用', exact: true }).click()
     await switcher.locator('.new-dot').waitFor({ state: 'detached' })
   })
 
