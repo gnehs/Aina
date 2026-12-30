@@ -21,6 +21,7 @@ import {
   type InviteId,
   type LoginId,
   type LoginLinkId,
+  type NodeId,
   newId,
   type PasskeyId,
   type ProjectId,
@@ -240,6 +241,21 @@ export type ProjectSummary = ProjectFacts & {
   readonly agentAccess?: { readonly mine: AgentAccess; readonly owner: AgentAccess }
 }
 
+/** What a page asks `projects.versions`. `told`: the mark of what it was last told of each of these. */
+export type VersionsAsked = {
+  readonly trees: readonly ProjectId[]
+  readonly faces?: string | undefined
+  readonly clocks?: readonly ProjectId[] | undefined
+  readonly nodes?: readonly { readonly projectId: ProjectId; readonly nodeId: NodeId }[] | undefined
+  readonly told?: { readonly [K in 'browser' | 'terminal' | 'notices']?: string | undefined } | undefined
+}
+const markOf = (answer: unknown): string => Bun.hash(JSON.stringify(answer)).toString(36)
+/** An answer comes along only when it is not the one the page has: a mark of it says no more than it does. */
+const newsOf = <T>(told: string, now: T): { mark: string; now?: T } => {
+  const mark = markOf(now)
+  return mark === told ? { mark } : { mark, now }
+}
+
 /** Drafts one agent may have open at once (spec §3). */
 export const draftLimit = 5
 
@@ -394,32 +410,42 @@ export function createServices(deps: ServiceDeps) {
     /** Every project this session can read, to be read through its own view. */
     readable: (session: Session) => gate.readable(session),
     /**
-     * How the list and the trees someone has on the screen are now, in as few bytes as it takes to see that
-     * one of them changed. Only the projects asked about are opened; one they cannot read is left out.
+     * How the list, the trees and the pages someone has on the screen are now, in as few bytes as it takes to see
+     * that one of them changed. Only the projects asked about are opened; one they cannot read is left out, and so
+     * is a node they cannot see.
      */
-    versions(session: Session, trees: readonly ProjectId[], facesKnown?: string, clocks: readonly ProjectId[] = []) {
+    versions(session: Session, { trees, faces: facesKnown, clocks = [], nodes = [], told = {} }: VersionsAsked) {
       const asked = new Set(trees)
       /** Only how far these have come, not their trees: what a calendar on the screen follows. */
-      const followed = new Set([...trees, ...clocks])
+      const followed = new Set([...trees, ...clocks, ...nodes.map((n) => n.projectId)])
       const open = gate.readable(session).filter((h) => followed.has(h.project.id))
       const viewer = viewerOf(session)
       const seen = [...(viewer ? aina.avatars.seenBy(viewer) : [])]
-      const faces = Bun.hash(JSON.stringify(seen.toSorted())).toString(36)
+      const faces = markOf(seen.toSorted())
+      const clock = new Map(open.map((h) => [h.project.id, clockOf(h)]))
       return {
-        list: Bun.hash(JSON.stringify([projects.list(session), sections.list(session)])).toString(36),
+        list: markOf([projects.list(session), sections.list(session)]),
         trees: Object.fromEntries(
           open.filter((h) => asked.has(h.project.id)).map((h) => [h.project.id, h.view().treeChangedAt()]),
         ),
-        clocks: Object.fromEntries(
+        clocks: Object.fromEntries([...clock].flatMap(([id, at]) => (at === null ? [] : [[id, at]]))),
+        nodes: Object.fromEntries(
           open.flatMap((h) => {
-            const clock = clockOf(h)
-            return clock === null ? [] : [[h.project.id, clock]]
+            const mine = nodes.filter((n) => n.projectId === h.project.id)
+            if (!mine.length || clock.get(h.project.id) === null) return []
+            const view = h.view()
+            return mine.flatMap(({ nodeId }) => (view.findNode(nodeId) ? [[nodeId, view.changedAt(nodeId)]] : []))
           }),
         ),
         faces,
         ...(faces !== facesKnown && {
           images: Object.fromEntries(seen.map(([id, hash]) => [id, avatarPath(id, hash)])),
         }),
+        ...(told.browser !== undefined && { browser: newsOf(told.browser, deps.browser.account.overview(session)) }),
+        ...(told.terminal !== undefined && {
+          terminal: newsOf(told.terminal, deps.terminal.account.overview(session)),
+        }),
+        ...(told.notices !== undefined && { notices: newsOf(told.notices, notices.current(session)) }),
       }
     },
   }

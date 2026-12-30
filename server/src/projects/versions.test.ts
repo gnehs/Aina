@@ -169,3 +169,64 @@ test('avatars come along only when the ones this person may see have changed', a
   expect((await ask(first.faces)).images).toEqual({ [ann.id]: `/api/avatars/${ann.id}/${'h'.repeat(64)}` })
   w.close()
 })
+
+test('a page hears of writes in it and in no other, and nothing of one that is not there for whoever asks', async () => {
+  const { w, ann, projectId, byAgent } = await setup()
+  const create = async (title: string) =>
+    (await byAgent<{ id: string }>('tree.create_node', { parentId: null, kind: 'doc', title })).id
+  const [nodeId, other] = [await create('行程'), await create('行李')]
+  type Nodes = { nodes: Record<string, number> }
+  const ask = (ids: string[], session = ann.session) =>
+    w.ok<Nodes>(session, 'projects.versions', { trees: [], nodes: ids.map((id) => ({ projectId, nodeId: id })) })
+  const read = async () => (await w.ok<{ basis: number }>(ann.session, 'doc.blocks', { projectId, nodeId })).basis
+  const write = (id: string) => byAgent('doc.insert_blocks', { nodeId: id, afterBlockId: null, markdown: '早上去淺草' })
+
+  const had = await read()
+  expect((await ask([nodeId])).nodes[nodeId]).toBeLessThanOrEqual(had)
+  await write(other)
+  expect((await ask([nodeId])).nodes[nodeId]).toBeLessThanOrEqual(had)
+  await write(nodeId)
+  expect((await ask([nodeId])).nodes[nodeId]).toBeGreaterThan(had)
+  expect((await ask([nodeId])).nodes[nodeId]).toBeLessThanOrEqual(await read())
+
+  const bob = w.user('阿寶')
+  const before = w.openCount(projectId)
+  expect(await ask([nodeId], bob.session)).toEqual(await ask([w.unknownNodeId()], bob.session))
+  expect(w.openCount(projectId)).toBe(before)
+  await byAgent('tree.delete_node', { nodeId })
+  expect((await ask([nodeId, w.unknownNodeId()])).nodes).toEqual({})
+  w.close()
+})
+
+test('what waits for a person comes along when it is not what they were last told, and tells nobody else', async () => {
+  const { w, ann } = await setup()
+  const bob = w.user('阿寶')
+  type Told = Record<'browser' | 'terminal' | 'notices', { mark: string; now?: unknown }>
+  const none = { browser: '', terminal: '', notices: '' }
+  const ask = (told: object, session = ann.session) => w.ok<Told>(session, 'projects.versions', { trees: [], told })
+  const marks = ({ browser, terminal, notices }: Told) => ({
+    browser: browser.mark,
+    terminal: terminal.mark,
+    notices: notices.mark,
+  })
+  const first = await ask(none)
+  for (const [name, action] of [
+    ['browser', 'browser.overview'],
+    ['terminal', 'terminal.overview'],
+    ['notices', 'notices.current'],
+  ] as const) {
+    expect(first[name].now).toEqual(await w.ok<object>(ann.session, action, {}))
+    expect((await ask(marks(first)))[name]).toEqual({ mark: first[name].mark })
+  }
+  expect(await ask({})).not.toHaveProperty('notices')
+
+  const bobs = marks(await ask(none, bob.session))
+  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+  await w.ok(agent, 'projects.create', { name: '展覽', reason: '測試' })
+  const after = await ask(marks(first))
+  expect(after.notices.now).toEqual(await w.ok<object>(ann.session, 'notices.current', {}))
+  expect(after.notices.now).toMatchObject({ waiting: [{ what: 'draft' }] })
+  expect(after.browser).toEqual({ mark: first.browser.mark })
+  expect(marks(await ask(bobs, bob.session))).toEqual(bobs)
+  w.close()
+})

@@ -1,7 +1,7 @@
 import { defineAction } from '../actions/define'
 import { formerToolsTable } from '../core/built-in-tools'
 import type { NodeId } from '../core/ids'
-import { IconSchema, ProjectIdSchema, SectionIdSchema, TitleSchema, z } from '../core/schema'
+import { IconSchema, NodeIdSchema, ProjectIdSchema, SectionIdSchema, TitleSchema, z } from '../core/schema'
 import { sampleKinds } from '../core/starters'
 import { text } from '../core/text'
 
@@ -104,8 +104,10 @@ export const moveProject = defineAction({
 /**
  * Asked every two seconds by every open page. `list` changes when `projects.list` would answer differently.
  * A tree read at a `basis` below its number here is out of date. `clocks` moves with any write in the project,
- * for what shows a page's content without asking on a timer of its own. `faces` changes with the avatars the person
- * may see, and `images` comes along when it is not what the page sent.
+ * for what shows a page's content without asking on a timer of its own, and `nodes` with any in that node alone.
+ * `faces` changes with the avatars the person may see, and `images` comes along when it is not what the page sent.
+ * `told` is the same for what `browser.overview`, `terminal.overview` and `notices.current` answer: each one named
+ * comes along when its mark is not the one sent.
  */
 export const projectVersions = defineAction({
   name: 'projects.versions',
@@ -118,9 +120,14 @@ export const projectVersions = defineAction({
     trees: z.array(ProjectIdSchema),
     faces: z.string().optional(),
     clocks: z.array(ProjectIdSchema).optional(),
+    nodes: z
+      .array(z.object({ projectId: ProjectIdSchema, nodeId: NodeIdSchema }))
+      .max(10)
+      .optional(),
+    told: z.object({ browser: z.string(), terminal: z.string(), notices: z.string() }).partial().optional(),
   }),
   example: { trees: ['prj_01JEXAMPLE0000000000000000'] },
-  run: (ctx, input) => ctx.services.projects.versions(ctx.session, input.trees, input.faces, input.clocks),
+  run: (ctx, input) => ctx.services.projects.versions(ctx.session, input),
 })
 
 export const getProject = defineAction({

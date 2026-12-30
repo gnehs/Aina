@@ -324,9 +324,17 @@ describe('who may use the browser', () => {
 
   test('others see only whose agent is at work', async () => {
     const { w, act, ann, project, state } = await desk()
-    await act('browser.open', { url: 'https://shop.test' })
-    const bob = w.user('阿寶')
+    const [bob, may] = [w.user('阿寶'), w.user('小美')]
     w.grant(bob, project, 'view', ann)
+    const mark = async (who: typeof ann) => {
+      const asked = { trees: [], told: { browser: '' } }
+      return (await w.ok<{ browser: { mark: string } }>(who.session, 'projects.versions', asked)).browser.mark
+    }
+    const before = [await mark(bob), await mark(may)]
+    await act('browser.open', { url: 'https://shop.test' })
+    // Whoever is not in the project does not hear that anything happened.
+    expect(await mark(bob)).not.toBe(before[0] ?? '')
+    expect(await mark(may)).toBe(before[1] ?? '')
     const seen = await state(bob)
     expect(seen).toMatchObject({ agents: [], log: [], tabs: [], others: ['小安'] })
     expect(await w.ok(bob.session, 'browser.overview', {})).toMatchObject({

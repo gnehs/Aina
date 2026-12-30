@@ -95,10 +95,9 @@ export function createNotices(from: NoticeSources) {
   }
 
   return {
-    async current(session: Session): Promise<{ waiting: WaitingNotice[]; errors: ErrorNotice[] }> {
+    current(session: Session): { waiting: WaitingNotice[]; errors: ErrorNotice[] } {
       const user = userOf(session)
-      // Asked first: what a person may see is decided after it, not before a wait.
-      const browsers = await from.browser.overview(session)
+      const browsers = from.browser.overview(session)
       const open = projectsOf(session).filter(from.opens)
       const found = open.map((h) => ofProject(h, user))
       const shown = new Set(open.map((h) => h.project.id))
