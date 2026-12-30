@@ -8,7 +8,7 @@ import type { Handle, ReadView } from '../actions/define'
 import { titleWithPart } from '../actions/kinds'
 import type { ProjectServices } from '../actions/services'
 import { fail } from '../core/errors'
-import type { NodeId, UserId } from '../core/ids'
+import type { NodeId } from '../core/ids'
 import type { NodeRow } from '../core/nodes'
 import { FileIdSchema } from '../core/schema'
 import { text } from '../core/text'
@@ -20,14 +20,11 @@ import { viewConfigOf } from '../kinds/database/tables'
 import { parseFileUrl } from '../kinds/doc/blocks'
 import { loadDoc } from '../kinds/doc/document'
 import { locateFile } from '../kinds/files/library'
-import { fillValues } from '../kinds/sheet/calc'
-import { loadSheet } from '../kinds/sheet/snapshot'
-import type { ExportFormat, Head, ImageSource, Item, SheetCell, SheetTab, TableHead } from './shape'
+import type { ExportFormat, Head, ImageSource, Item, TableHead } from './shape'
 
 const t = text.exports
 
 export const formatsOf = {
-  sheet: ['xlsx', 'csv'],
   database: ['xlsx', 'csv'],
   doc: ['docx', 'md'],
 } as const satisfies Record<string, readonly ExportFormat[]>
@@ -35,7 +32,6 @@ export const formatsOf = {
 export type Wanted = {
   readonly nodeId: NodeId
   readonly format: ExportFormat
-  readonly tab?: string | undefined
   /** Of a database, by name or id. */
   readonly table?: string | undefined
   readonly currentView?: boolean | undefined
@@ -58,22 +54,18 @@ type Source = {
   readonly view: ReadView
   readonly handle: Handle
   readonly files: ProjectServices['files']
-  readonly owner: UserId
   readonly lost: Losses
 }
 
 export async function collect(from: Source, wanted: Wanted): Promise<Collected> {
   const node = from.view.node(wanted.nodeId)
   const kind = node.kind
-  if (kind !== 'sheet' && kind !== 'database' && kind !== 'doc') {
+  if (kind !== 'database' && kind !== 'doc') {
     return fail.invalid([{ path: 'nodeId', message: t.issues.kind }])
   }
   const possible: readonly ExportFormat[] = formatsOf[kind]
   if (!possible.includes(wanted.format)) {
     fail.invalid([{ path: 'format', message: t.issues.format(text.joins.list(possible)) }])
-  }
-  if (wanted.tab !== undefined && !(kind === 'sheet' && wanted.format === 'csv')) {
-    fail.invalid([{ path: 'tab', message: t.issues.tabOnlyInCsv }])
   }
   if ((wanted.currentView || wanted.viewId !== undefined) && kind !== 'database') {
     fail.invalid([{ path: 'currentView', message: t.issues.viewOnlyInTables }])
@@ -81,49 +73,7 @@ export async function collect(from: Source, wanted: Wanted): Promise<Collected> 
   if (wanted.table !== undefined && kind !== 'database') {
     fail.invalid([{ path: 'table', message: t.issues.tableOnlyInDatabase }])
   }
-  return { sheet, database, doc }[kind](from, node, wanted)
-}
-
-async function sheet({ view, owner, lost }: Source, node: NodeRow, wanted: Wanted): Promise<Collected> {
-  const model = loadSheet(view, node.id as NodeId)
-  const csv = wanted.format === 'csv'
-  const chosen =
-    wanted.tab === undefined
-      ? (model.tabs.find((tab) => tab.settings.hidden !== 1) ?? model.tabs[0])
-      : model.tabs.find((tab) => tab.name === wanted.tab)
-  if (csv && !chosen)
-    fail.invalid([{ path: 'tab', message: t.issues.noTab(text.joins.list(model.tabs.map((x) => x.name))) }])
-  const tabs = csv && chosen ? [chosen] : model.tabs
-  const formulas = tabs.some((tab) => [...tab.cells.values()].some((c) => c.f !== undefined || c.si !== undefined))
-  if (formulas && (await fillValues(model, owner))) lost.add(t.lost.notCalculated)
-  if (csv) {
-    lost.add(t.lost.csvLooks)
-    const others = model.tabs.length - 1
-    if (others) lost.add(t.lost.otherTabs, undefined, others)
-  }
-  const items: SheetCell[] = []
-  for (const [i, tab] of tabs.entries()) {
-    for (const [at, cell] of tab.cells) {
-      const comma = at.indexOf(',')
-      items.push([i, Number(at.slice(0, comma)), Number(at.slice(comma + 1)), cell])
-    }
-  }
-  const head: Head = {
-    kind: 'sheet',
-    tabs: tabs.map(
-      ({ name, settings, merges, rowData, colData, notes, rules }): SheetTab => ({
-        name,
-        settings,
-        merges,
-        rowData,
-        colData,
-        notes,
-        rules,
-      }),
-    ),
-  }
-  const name = csv && model.tabs.length > 1 && chosen ? `${node.title} - ${chosen.name}` : node.title
-  return { head, items, name }
+  return { database, doc }[kind](from, node, wanted)
 }
 
 async function database({ view, lost }: Source, node: NodeRow, wanted: Wanted): Promise<Collected> {

@@ -13,7 +13,7 @@ import { isolate } from '../isolate/pool'
 import type { ImportJobs } from './child'
 import type { Answer, Encoding, Format, ImportKind, Lost } from './shape'
 
-/** The largest spreadsheets and documents people send each other are well under this. */
+/** The largest workbooks and documents people send each other are well under this. */
 export const maxImportBytes = 50 * 1024 * 1024
 
 export const child = isolate<ImportJobs>({
@@ -46,14 +46,14 @@ export function formatOf({ mime, name }: Pick<FileVersion, 'mime' | 'name'>): Fo
   return ['txt', 'text', 'log'].includes(extension) || (extension === '' && mime.startsWith('text/')) ? 'text' : null
 }
 
-/** What each format can become, what is suggested first. */
-export const choices: { readonly [F in Format]: readonly ImportKind[] } = {
-  xlsx: ['sheet', 'database'],
-  csv: ['database', 'sheet'],
-  docx: ['doc'],
-  markdown: ['doc'],
-  html: ['doc'],
-  text: ['doc'],
+/** What each format becomes. */
+export const kindOf: { readonly [F in Format]: ImportKind } = {
+  xlsx: 'database',
+  csv: 'database',
+  docx: 'doc',
+  markdown: 'doc',
+  html: 'doc',
+  text: 'doc',
 }
 
 export type Opened = {

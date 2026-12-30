@@ -76,12 +76,6 @@
   }
 }
 
-/* A legend sits outside its fieldset's grid, so it spaces itself like the labels beside it. */
-.import-options legend {
-  margin-bottom: 6px;
-  padding: 0;
-}
-
 .import-tabs {
   display: flex;
   flex-wrap: wrap;
@@ -91,29 +85,12 @@
   border: 0;
 }
 
-/* One of a few, as the scales of a timeline are. */
-.import-segmented {
-  justify-self: start;
-}
-
 .import-radio,
 .import-include {
   display: flex;
   align-items: center;
   gap: 8px;
   min-height: 34px;
-}
-
-.import-segmented label {
-  font-size: 14px;
-
-  & input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
 }
 
 .import-tabs .aina-button[aria-pressed="true"] {

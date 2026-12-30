@@ -16,13 +16,11 @@ import { type ColumnDraft, DatabasePreview, nameProblemOf } from './DatabasePrev
 import { DocPreview } from './DocPreview'
 import { LostList } from './LostList'
 import { EncodingSelect, TableSelects, Working } from './parts'
-import { SheetPreview } from './SheetPreview'
 import { reasonOf, usePreview } from './usePreview'
 
 const t = text.imports
 
 type Asked = Input<'import.preview'>
-type Kind = NonNullable<Asked['into']>
 type Encoding = NonNullable<Asked['encoding']>
 /** What the person changed about how one worksheet is read. */
 type TableChoice = { headerRow?: number | null; columns?: readonly ColumnDraft[] }
@@ -63,7 +61,6 @@ export function NewImport({
   onWriting: (writing: boolean) => void
 }) {
   const added = 'nodeId' in into ? into : null
-  const [asked, setAsked] = useState<Kind | undefined>(added ? 'database' : undefined)
   /** The worksheet on screen, and by worksheet what was changed. */
   const [viewed, setViewed] = useState<string>()
   const [changed, setChanged] = useState<Readonly<Record<string, TableChoice>>>({})
@@ -81,28 +78,25 @@ export function NewImport({
   }
 
   /** What decides which columns there are: a change in any of these starts them over. */
-  const layout = JSON.stringify([asked, viewed, table.headerRow, encoding])
+  const layout = JSON.stringify([viewed, table.headerRow, encoding])
   const problem = table.columns ? nameProblemOf(table.columns) : null
-  const resolved = useRef<Kind | undefined>(undefined)
-  const sent = (kind: Kind | undefined) =>
-    kind === 'database' && viewed !== undefined ? tableOf(viewed, table) : undefined
+  const sent = viewed === undefined ? undefined : tableOf(viewed, table)
   const preview = usePreview<{ answer: Preview; layout: string }>(
-    problem ? null : JSON.stringify([asked, encoding, sent(asked ?? resolved.current)]),
+    problem ? null : JSON.stringify([encoding, sent]),
     async (signal) => {
       const input = {
         projectId,
         fileId: file.id,
-        into: asked,
+        into: added ? ('database' as const) : undefined,
         encoding,
-        table: sent(asked ?? resolved.current),
+        table: sent,
       }
       return { answer: await api.call('import.preview', input, { signal }), layout }
     },
   )
   const answer = preview.data?.answer
-  resolved.current = answer?.preview.as
-  const kind = asked ?? answer?.preview.as
-  const shown = answer && answer.preview.as === kind ? answer.preview : undefined
+  const shown = answer?.preview
+  const kind = shown?.as
   const fresh = preview.data?.layout === layout
 
   /** The values of each column of the file, kept so a column left out still shows what is in it. */
@@ -134,7 +128,7 @@ export function NewImport({
   const none = tabs.length > 0 && chosen.length === 0 ? t.noTabs : null
   const elsewhere = chosen.find((x) => changed[x.name]?.columns && nameProblemOf(changed[x.name]?.columns ?? []))
   const name = title ?? answer?.title ?? ''
-  const ready = !!answer && !!kind && !preview.error && !problem && !none && !elsewhere
+  const ready = !!answer && !preview.error && !problem && !none && !elsewhere
 
   const run = async () => {
     if (!ready || writing) return
@@ -147,7 +141,6 @@ export function NewImport({
         ? await workspace.importTables(projectId, { ...what, nodeId: added.nodeId })
         : await workspace.importFile(projectId, {
             ...what,
-            into: kind,
             title: title?.trim() || undefined,
             ...(into as { place: Place }).place,
           })
@@ -206,20 +199,7 @@ export function NewImport({
                 />
               </label>
             )}
-            {answer && !added && answer.choices.length > 1 ? (
-              <fieldset className="aina-field">
-                <legend className="aina-label">{t.as}</legend>
-                <span className="aina-trough import-segmented">
-                  {answer.choices.map((c) => (
-                    <label key={c} className="aina-trough-item">
-                      <input type="radio" name="import-as" checked={kind === c} onChange={() => setAsked(c)} />
-                      {text.kindName[c]}
-                    </label>
-                  ))}
-                </span>
-              </fieldset>
-            ) : null}
-            {shown && shown.as !== 'sheet' && shown.encoding ? (
+            {shown?.encoding ? (
               <EncodingSelect
                 value={encoding ?? shown.encoding}
                 onChange={(next) => {
@@ -277,9 +257,7 @@ export function NewImport({
 
         {shown && !preview.error ? (
           <div className="import-preview" aria-busy={preview.busy || undefined}>
-            {shown.as === 'sheet' ? (
-              <SheetPreview tabs={shown.tabs} />
-            ) : shown.as === 'database' ? (
+            {shown.as === 'database' ? (
               <DatabasePreview
                 columns={drafts}
                 values={seen.current.values}

@@ -58,8 +58,6 @@ async function setup(site: Parameters<typeof createWorld>[1] = {}) {
       return r.ok ? 'ok' : r.error.code === 'invalid' ? (r.error.issues[0]?.message ?? '') : r.error.message
     },
     rows: async (nodeId: string) => w.ok<Queried>(ann.session, 'database.query', { projectId, nodeId, limit: 500 }),
-    range: async (nodeId: string, tab: string, range: string) =>
-      JSON.stringify(await w.ok(ann.session, 'sheet.read', { projectId, nodeId, tab, range })),
     doc: async (nodeId: string) =>
       (await w.ok<{ markdown: string }>(ann.session, 'doc.read', { projectId, nodeId })).markdown,
   }
@@ -119,31 +117,21 @@ test('the header row, the columns, their names and types are as asked', async ()
   s.w.close()
 })
 
-test('a workbook keeps its looks, merges, dropdowns, checkboxes, notes and formulas, and says what it lost', async () => {
+test('a workbook brings in the results the file stored for its formulas, and lists the ones with none', async () => {
   const s = await setup()
-  const made = await s.run('行程.xlsx', await fixture('plan.xlsx'))
-  expect(said(made.lost)).toEqual(['條件式格式'])
-  const book = await s.w.ok<{ snapshot: unknown }>(s.ann.session, 'sheet.load', {
-    projectId: s.projectId,
-    nodeId: made.nodeId,
-  })
-  const shown = JSON.stringify(book)
-  expect(shown).toContain('"startColumn":0,"endColumn":4')
-  expect(shown).toContain('#4472C4')
-  expect(shown).toContain('早點去，人比較少')
-  expect(shown).toContain('checkbox')
-  expect(shown).toContain('伏見稻荷')
-  const totals = await s.range(made.nodeId, '行程', 'A14:E14')
-  expect(totals).toContain('55000')
-  expect(totals).toContain('SUM(C4:C13)')
-  expect(await s.range(made.nodeId, '行程', 'E4:E4')).toContain('0755512000')
-  s.w.close()
-})
-
-test('a value the file shows and Aina works out differently is listed with its place', async () => {
-  const s = await setup()
-  const made = await s.run('trip.xlsx', await fixture('trip.xlsx'))
-  expect(made.lost).toEqual([{ what: '重新計算後和檔案裡不同的值', count: 1, where: ['清單!F11'] }])
+  const b = new ExcelJS.Workbook()
+  const ws = b.addWorksheet('帳')
+  ws.addRow(['項目', '單價', '小計'])
+  // Not what the formula would give: the number in the file is what comes in.
+  ws.addRow(['車票', 100, { formula: 'B2*2', result: 999 }])
+  ws.addRow(['門票', 500, { formula: 'B3*2' }])
+  const made = await s.run('帳.xlsx', new Uint8Array(await b.xlsx.writeBuffer()))
+  expect(made).toMatchObject({ kind: 'database', amount: 2 })
+  expect((await s.rows(made.nodeId)).rows.map((r) => r.cells)).toEqual([
+    { 項目: '車票', 單價: 100, 小計: 999 },
+    { 項目: '門票', 單價: 500 },
+  ])
+  expect(made.lost).toEqual([{ what: '檔案裡沒有存計算結果的公式', count: 1, where: ['C3'] }])
   s.w.close()
 })
 
@@ -157,27 +145,9 @@ async function edited(part: string, change: (xml: string) => string, from = 'pla
 }
 const firstSheet = 'xl/worksheets/sheet1.xml'
 
-test('a formula Aina cannot do keeps the answer from the file, and what builds on it still works', async () => {
-  const s = await setup()
-  const bytes = await edited(firstSheet, (xml) =>
-    xml
-      .replace(/(<c r="E14"[^>]*>)<f>[^<]*<\/f><v\s*\/?>(?:<\/v>)?/, '$1<f>NOSUCHFN(C4)</f><v>77</v>')
-      .replace(/(<c r="D14"[^>]*>)<f>[^<]*<\/f><v\s*\/?>(?:<\/v>)?/, '$1<f>E14+1</f><v>78</v>'),
-  )
-  const made = await s.run('a.xlsx', bytes)
-  expect(made.lost.find((l) => l.what.startsWith('Aina 算不出來'))).toMatchObject({ count: 1, where: ['行程!E14'] })
-  const row = await s.range(made.nodeId, '行程', 'D14:E14')
-  expect(row).toContain('E14+1')
-  expect(row).toContain('78')
-  expect(row).toContain('77')
-  expect(row).not.toContain('#NAME?')
-  s.w.close()
-})
-
 test('a workbook as a database takes one tab, its header row and its computed values', async () => {
   const s = await setup()
   const p = await s.preview<Table>('trip.xlsx', await fixture('trip.xlsx'), {
-    into: 'database',
     table: { tab: '清單' },
   })
   expect(p.preview.columns.map((c) => [c.name, c.type])).toEqual([
@@ -189,9 +159,8 @@ test('a workbook as a database takes one tab, its header row and its computed va
     ['金額', 'text'],
     ['郵遞區號', 'text'],
   ])
-  expect(
-    await s.refused('trip.xlsx', await fixture('trip.xlsx'), { into: 'database', table: { tab: '沒有' } }),
-  ).toContain('行程、清單')
+  expect(await s.refused('trip.xlsx', await fixture('trip.xlsx'), { table: { tab: '沒有' } })).toContain('行程、清單')
+  expect(await s.refused('trip.xlsx', await fixture('trip.xlsx'), { into: 'doc' })).toContain('不能匯入成文件')
   s.w.close()
 })
 

@@ -26,7 +26,7 @@ const t = text.exports
 const exampleProject = `${idPrefix.project}01JEXAMPLE0000000000000000`
 const exampleNode = `${idPrefix.node}01JEXAMPLE0000000000000000`
 
-/** The largest sheet and database take well under this; see the measurements in decision 12. */
+/** The largest databases and documents take well under this; see the measurements in decision 12. */
 const child = isolate<ExportJobs>({
   entry: join(import.meta.dir, 'child.ts'),
   timeoutMs: 120_000,
@@ -37,7 +37,6 @@ const what = {
   projectId: ProjectIdSchema,
   nodeId: NodeIdSchema,
   format: z.enum(exportFormats),
-  tab: z.string().min(1).max(200).optional(),
   table: z.string().trim().min(1).max(limits.name).optional(),
   currentView: z.boolean().optional(),
   viewId: z.string().max(100).optional(),
@@ -55,7 +54,7 @@ type Built = { readonly path: string; readonly name: string; readonly mime: stri
 async function build({ view, handle, services, session }: Source, wanted: Wanted, at: Scratch): Promise<Built> {
   const owner = principalOf(session.actor)
   const lost = losses()
-  const collected = await collect({ view, handle, files: services.files, owner, lost }, wanted)
+  const collected = await collect({ view, handle, files: services.files, lost }, wanted)
   await spool(at.input, collected)
   const { head } = collected
   const pictures = head.kind === 'doc' ? Object.values(head.images).map((i) => i.path) : []

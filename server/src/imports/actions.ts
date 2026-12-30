@@ -1,4 +1,4 @@
-/** Files of the library as sheets, databases and docs. The file itself always stays where it is. */
+/** Files of the library as databases and docs. The file itself always stays where it is. */
 import { defineAction, type PrepareContext, type ReadView, type WriteTx } from '../actions/define'
 import type { FileVersion } from '../actions/files'
 import { principalOf } from '../core/actor'
@@ -29,11 +29,10 @@ import { adopted } from '../kinds/doc/markdown-worker'
 import { addVersion } from '../kinds/files/actions'
 import { liveFile, liveIn } from '../kinds/files/library'
 import { filesTable } from '../kinds/files/tables'
-import { putSheet, type TabModel } from '../kinds/sheet/snapshot'
 import { addNode } from '../tree/actions'
 import type { Mapping } from './mapping'
 import { mergePlan } from './merge'
-import { answered, child, choices, given, type Opened, openFile, together } from './read'
+import { answered, child, given, kindOf, type Opened, openFile, together } from './read'
 import {
   encodings,
   type Source as FileSource,
@@ -44,7 +43,6 @@ import {
   type TableOptions,
   type WantedTable,
 } from './shape'
-import { calculated, modelsOf, shownText } from './sheet'
 import { importsTable, readLost } from './tables'
 
 const t = text.imports
@@ -82,10 +80,9 @@ const Tables = z
   .optional()
 
 /** `options`: the input that only means something for a database, when it was given. */
-function kindFor({ source }: Opened, as: ImportKind | undefined, options: 'table' | 'tables' | null): ImportKind {
-  const possible = choices[source.format]
-  const kind = as ?? possible[0] ?? fail.notFound()
-  if (!possible.includes(kind)) fail.invalid([{ path: 'into', message: t.issues.cannot(t.issues.kinds[kind]) }])
+function kindFor({ source }: Opened, into: ImportKind | undefined, options: 'table' | 'tables' | null): ImportKind {
+  const kind = kindOf[source.format]
+  if (into && into !== kind) fail.invalid([{ path: 'into', message: t.issues.cannot(t.issues.kinds[into]) }])
   if (options && kind !== 'database') {
     fail.invalid([{ path: options, message: t.issues.optionsOnlyInTables(options) }])
   }
@@ -145,13 +142,6 @@ const unfitText = {
   block: 'block',
 } as const satisfies Record<string, keyof typeof t.lost>
 
-async function readSheet(source: Opened['source'], owner: UserId) {
-  const book = answered(await child.run('book', owner, source, given(source)))
-  const tabs = modelsOf(book.value)
-  const { fresh, lost } = await calculated(tabs, owner)
-  return { tabs, fresh, lost: together(book.lost, lost) }
-}
-
 /** `address` gives each picture the address its block shows it at. */
 async function readDoc(source: Opened['source'], owner: UserId, address: (index: number) => string) {
   const doc = answered(await child.run('document', owner, source, given(source)))
@@ -176,27 +166,7 @@ async function readDoc(source: Opened['source'], owner: UserId, address: (index:
   }
 }
 
-type SheetSample = {
-  readonly name: string
-  readonly rows: number
-  readonly columns: number
-  readonly sample: string[][]
-}
-
-function sampleOf(tab: TabModel): SheetSample {
-  let [rows, columns] = [0, 0]
-  for (const key of tab.cells.keys()) {
-    const [r = 0, c = 0] = key.split(',').map(Number)
-    ;[rows, columns] = [Math.max(rows, r + 1), Math.max(columns, c + 1)]
-  }
-  const sample = Array.from({ length: Math.min(rows, 20) }, (_, r) =>
-    Array.from({ length: Math.min(columns, 12) }, (_, c) => shownText(tab.cells.get(`${r},${c}`))),
-  )
-  return { name: tab.name, rows, columns, sample }
-}
-
 type Sample =
-  | { readonly as: 'sheet'; readonly tabs: readonly SheetSample[] }
   | (TableHead & { readonly as: 'database'; readonly sample: string[][] })
   | {
       readonly as: 'doc'
@@ -226,15 +196,10 @@ export const previewImport = defineAction({
       basis: view.basis(),
       file: { id: opened.file.fileId, version: opened.file.version, name: opened.file.name, size: opened.file.size },
       format: opened.source.format,
-      choices: choices[opened.source.format],
       title: titleOf(opened.file),
     }
     const done = (preview: Sample, lost: readonly Lost[], title = about.title) => ({ ...about, title, preview, lost })
     switch (kind) {
-      case 'sheet': {
-        const { tabs, lost } = await readSheet(opened.source, owner)
-        return done({ as: 'sheet', tabs: tabs.map(sampleOf) }, lost)
-      }
       case 'database': {
         const r = answered(
           await child.run('peek', owner, { source: opened.source, options: input.table ?? {} }, given(opened.source)),
@@ -261,7 +226,6 @@ type Picture = {
   readonly created_by: string
 }
 type Content =
-  | { readonly kind: 'sheet'; readonly tabs: readonly TabModel[]; readonly fresh: boolean }
   | { readonly kind: 'database'; readonly tables: readonly NewTable[] }
   | { readonly kind: 'doc'; readonly blocks: readonly Rendered[]; readonly pictures: readonly Picture[] }
 type Prepared = { readonly file: FileVersion; readonly content: Content; readonly lost: readonly Lost[] }
@@ -276,10 +240,6 @@ async function prepareContent(opened: Opened, input: Asked, ctx: PrepareContext)
   const { source } = opened
   const kind = kindFor(opened, input.into, input.tables ? 'tables' : null)
   switch (kind) {
-    case 'sheet': {
-      const { tabs, fresh, lost } = await readSheet(source, ctx.principal)
-      return { content: { kind, tabs, fresh }, lost }
-    }
     case 'database': {
       const title = input.title ?? titleOf(opened.file)
       const { tables, lost } = await readTables(source, ctx.principal, input.tables, title)
@@ -335,9 +295,6 @@ function putPictures(tx: WriteTx, beside: string, title: string, pictures: reado
 /** Fills a new node and says how much is in it. */
 function fill(tx: WriteTx, nodeId: NodeId, title: string, beside: string, content: Content): number {
   switch (content.kind) {
-    case 'sheet':
-      putSheet(tx, nodeId, content.tabs, content.fresh)
-      return content.tabs.reduce((n, tab) => n + tab.cells.size, 0)
     case 'database':
       startDatabase(tx, nodeId, content.tables)
       return content.tables.reduce((n, t) => n + (t.rows?.length ?? 0), 0)
@@ -449,7 +406,7 @@ const plainColumn = ({ id, name, type, options }: Column): Column => ({ id, name
 async function readInto(view: ReadView, input: IntoInput, ctx: Parameters<typeof openFile>[0], owner: UserId) {
   const into = tableIn(view, input.nodeId, input.intoTable, 'intoTable')
   const opened = openFile(ctx, input.fileId, input.encoding)
-  if (!choices[opened.source.format].includes('database')) {
+  if (kindOf[opened.source.format] !== 'database') {
     fail.notAllowed(t.issues.cannot(t.issues.kinds.database))
   }
   const columns = loadColumns(view, into).map(plainColumn)

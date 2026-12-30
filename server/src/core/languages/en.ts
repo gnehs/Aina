@@ -1248,10 +1248,10 @@ const words = {
   imports: {
     actions: {
       preview:
-        'See what a file in Files will be like after importing it, without changing anything. Find fileId with list_files, or upload one with create_upload_url first. What can be imported: Excel (.xlsx, .xlsm) as a spreadsheet or database, CSV and TSV as a database or spreadsheet, and Word (.docx), Markdown, HTML and plain text as a document. Without into, the suggested kind is used. When importing as a database, each tab in the file becomes a table, and you preview one at a time: tabs in the response has all tabs in the file (usual marks the ones imported when you don’t choose), along with the header row found in this one, the name and type of each column, and the first 20 rows. To see another tab or read it differently, give table: tab is the tab’s name, headerRow is the row the headings are in (counted from 1, null for no header row), and columns lists the ones to import, where source is the column’s position in the file, counted from 1. If the text comes out garbled, set encoding. lost is what won’t be carried over. Tell the user before importing.',
+        'See what a file in Files will be like after importing it, without changing anything. Find fileId with list_files, or upload one with create_upload_url first. What can be imported: Excel (.xlsx, .xlsm), CSV and TSV as a database, and Word (.docx), Markdown, HTML and plain text as a document. Formulas come in as the calculated results stored in the file. When importing as a database, each tab in the file becomes a table, and you preview one at a time: tabs in the response has all tabs in the file (usual marks the ones imported when you don’t choose), along with the header row found in this one, the name and type of each column, and the first 20 rows. To see another tab or read it differently, give table: tab is the tab’s name, headerRow is the row the headings are in (counted from 1, null for no header row), and columns lists the ones to import, where source is the column’s position in the file, counted from 1. If the text comes out garbled, set encoding. lost is what won’t be carried over. Tell the user before importing.',
       run: 'Import a file in Files as a new node under parentId (null is the top level). It’s best to preview it with preview_import first. When importing as a database, tables are the tabs to import. tab, headerRow and columns of each one are as in table of the preview, and name gives the table a name. Without tables, every visible tab with contents is imported, all into the same database. The original file stays in Files. lost in the response is what wasn’t carried over. Tell the user about it.',
       tables:
-        'Import an Excel or CSV file in Files into an existing database. Each tab becomes a new table. tables is written as in import_file. It’s best to preview it with preview_import (into: database) first. If a name is the same as an existing table’s, a number is added automatically, but a name you gave with name is refused. To add rows to a table that already exists, use import_rows.',
+        'Import an Excel or CSV file in Files into an existing database. Each tab becomes a new table. tables is written as in import_file. It’s best to preview it with preview_import first. If a name is the same as an existing table’s, a number is added automatically, but a name you gave with name is refused. To add rows to a table that already exists, use import_rows.',
       previewRows:
         'See what importing a file into an existing table would do, without changing anything. nodeId is the database, and intoTable is the table’s name or id, which can be left out when the database has only one table. table says which tab and header row to read in the file. Columns are matched by name. To match them yourself, use mapping (source is the column’s position in the file, counted from 1, and column is the name of the table’s column). Give a column name as match to compare by that column: rows with the same value are updated, and the ones that don’t exist are added. It returns how many rows would be added, updated and left unchanged. If mapping is empty, no column matched. Look at preview.columns and match them yourself.',
       rows: 'Import rows from a file into an existing table, with the same parameters as preview_import_rows. Without match, all rows are added at the end. With it, rows are compared by that column: existing ones are updated and missing ones are added, and a restore point is created automatically first. Blank cells in the file don’t clear the original values.',
@@ -1261,10 +1261,9 @@ const words = {
     pictureFolder: (title: string) => `Images of ${title}`,
     column: 'Column',
     columnAt: (letters: string) => `Column ${letters}`,
-    originalFormula: (formula: string) => `Original formula: ${formula}`,
     issues: {
       cannot: (kind: string) => `This kind of file can’t be imported as a ${kind}`,
-      kinds: { sheet: 'spreadsheet', database: 'database', doc: 'document' },
+      kinds: { database: 'database', doc: 'document' },
       optionsOnlyInTables: (field: string) => `${field} is only used when importing as a database`,
       encodingOnlyInText: 'Only text files (CSV, Markdown, HTML, plain text) can have an encoding set',
       noMapping: 'No column in the file matches the columns of this table. Use mapping to say which column goes where',
@@ -1293,9 +1292,6 @@ const words = {
       columnTwice: 'Two columns can’t go into the same column',
       sameName: (name: string) => `Two columns are named “${name}”. Give them different names`,
       tab: (names: readonly string[]) => `There’s no such tab. This file has: ${names.slice(0, 50).join(', ')}`,
-      tooManyTabs: (max: number) => `There are too many tabs. The limit is ${max}`,
-      tooManyCells: (max: number) =>
-        `There’s too much in it. A spreadsheet can have at most ${count(max, 'cell')}. For a lot of data, import it as a database`,
       tooManyColumns: (found: number, max: number) =>
         `There are ${count(found, 'column')}, and a table can have at most ${max}. Choose only the ones you need`,
       tooManyRows: (found: number, max: number) =>
@@ -1306,7 +1302,6 @@ const words = {
         `There are ${count(found, 'tab')}, and a database can have at most ${count(max, 'table')}. Choose only the ones you need`,
       sheetTooBig: (name: string, rows: number, columns: number) =>
         `“${name}” is too large. A tab can have at most ${count(rows, 'row')} and ${count(columns, 'column')}`,
-      sheetTooFull: (name: string) => `“${name}” has too many merged cells or notes`,
       tooMuchText:
         'There’s too much in it. At most 5 million characters can be imported at once. Split it into several files, or choose only the columns you need',
     },
@@ -1322,15 +1317,6 @@ const words = {
       noTarget: (column: string) => `“${column}”: the table it links to can’t be seen`,
       formulaError: 'Formulas whose result is an error',
       uncomputed: 'Formulas whose results aren’t stored in the file',
-      formulaOutside: 'Formulas that use other files. Only their results are kept',
-      formulaUnknown: 'Formulas Aina can’t calculate. Their original values are kept, with the formulas in notes',
-      formulaDiffers: 'Values that differ from the file after recalculating',
-      notCalculated: 'Formulas haven’t been recalculated yet. The values in the file are shown for now',
-      fill: 'Gradient and pattern fills',
-      validation: 'Data validation rules',
-      conditional: 'Conditional formatting',
-      filter: 'Filter settings',
-      protection: 'Protection of tabs',
       pictures: 'Images',
       charts: 'Charts',
       pivots: 'Pivot tables (the numbers are kept)',
@@ -1338,7 +1324,6 @@ const words = {
       threads: 'Comment threads',
       notes: 'Notes',
       merged: 'Merged cells. Only the top-left cell has a value',
-      link: 'Links that can’t be opened. The text is kept',
       linkAddress: 'Addresses of links. The text is kept',
       headers: 'Page headers',
       footers: 'Page footers',
@@ -1467,37 +1452,25 @@ const words = {
   },
   exports: {
     folder: 'Exports',
-    listTab: 'Drop-down options',
+    unnamedTab: 'Sheet',
     hiddenEmbed: 'Embedded contents',
     actions: {
-      run: 'Export a spreadsheet, database or document as a file most people can open. It returns a download URL that works for 15 minutes. Spreadsheets and databases can be xlsx or csv. Documents can be docx or md (a zip when there are images). csv holds one at a time: for a spreadsheet, tab says which tab, and for a database, table says which table (name or id). A database exported as xlsx has one tab per table, and with table, only that one is exported. Add currentView to follow the filters, sorting and hidden columns of a view of that table (the first one, or the one in viewId). lost lists what the file can’t carry',
+      run: 'Export a database or document as a file most people can open. It returns a download URL that works for 15 minutes. Databases can be xlsx or csv. Documents can be docx or md (a zip when there are images). csv holds one table at a time, and table says which (name or id). A database exported as xlsx has one tab per table, and with table, only that one is exported. Add currentView to follow the filters, sorting and hidden columns of a view of that table (the first one, or the one in viewId). lost lists what the file can’t carry',
       save: 'Export to a file and save it straight to the “Exports” folder in Files, as a new file each time. The parameters are the same as for export_node',
     },
     issues: {
-      kind: 'Only spreadsheets, databases and documents can be exported',
+      kind: 'Only databases and documents can be exported',
       format: (possible: string) => `This kind of node can only be exported as ${possible}`,
-      tabOnlyInCsv: 'tab is only used when exporting a spreadsheet as csv',
       viewOnlyInTables: 'currentView and viewId are only used with databases',
       tableOnlyInDatabase: 'table is only used with databases',
       tooBigTogether: 'This database is too large to export all at once. Use table to export one table at a time',
-      noTab: (names: string) => `There’s no such tab. This spreadsheet has: ${names}`,
       busy: 'Too many exports are running right now. Try again later',
       tooLarge: 'The contents are too large or complex for this format',
     },
     lost: {
-      notCalculated: 'Formulas weren’t recalculated. The file has the values from the last calculation',
-      csvLooks: 'csv only keeps values, not styles, merged cells or notes',
-      csvFormulas: 'Only the calculated values of formulas are kept',
-      otherTabs: 'Other tabs that aren’t in this file',
       otherTables: 'Other tables that aren’t in this file',
       tabRenamed: 'Tabs that were renamed so that Excel can open the file',
       controlChars: 'Control characters the file format can’t hold were removed',
-      longText: 'Text that was cut because it’s over the limit of 32,767 characters per cell',
-      partLink: 'Links on only part of the text, changed to one link for the whole cell or kept as text only',
-      rotation: 'Text rotated by more than 90 degrees, changed to 90 degrees',
-      merge: 'Overlapping cells that can’t be merged',
-      validation: 'Data validation rules Excel doesn’t have',
-      checkboxValues: 'Checkboxes with custom values, changed to drop-down lists',
       optionColors: 'Colors of select and multi-select options',
       oldDate: 'Dates before March 1900, written as text',
       separatorInOption: 'Multiple items whose names contain the separator, which would be split when imported again',

@@ -1,6 +1,6 @@
 /**
- * "匯出…" from a node's menu in headless Chromium against a real server: every format of a sheet, a
- * database and a document is downloaded for real and opened, then once more on a phone in the dark theme.
+ * "匯出…" from a node's menu in headless Chromium against a real server: every format of a database and a
+ * document is downloaded for real and opened, then once more on a phone in the dark theme.
  *
  * Screenshots go to web/out/export/, the chosen ones to docs/decisions/assets/export-*.png. Exits non-zero
  * on any failed step or console error (CSP violations included).
@@ -166,64 +166,41 @@ try {
     call<T>(page, name, { projectId, basis: await basis(), ...input })
   const node = async (kind: string, title: string) =>
     (await write<{ id: string }>('tree.create_node', { parentId: null, kind, title })).id
-  const sheet = await node('sheet', '旅費')
-  await write('sheet.edit_range', {
-    nodeId: sheet,
-    tab: '工作表1',
-    range: 'A1:B3',
-    values: [
-      ['項目', '金額'],
-      ['@交通', 1200],
-      ['合計', '=SUM(B2:B2)'],
-    ],
-  })
   const database = await node('database', '訂房')
   await write('database.change_schema', { nodeId: database, ops: [{ op: 'add', name: '金額', type: 'number' }] })
-  await write('database.write_rows', { nodeId: database, rows: [{ cells: { 名稱: '京都車站旅館', 金額: 8800 } }] })
+  await write('database.write_rows', {
+    nodeId: database,
+    rows: [{ cells: { 名稱: '京都車站旅館', 類別: '住宿', 金額: 8800 } }],
+    addOptions: true,
+  })
   const doc = await node('doc', '行程')
   await write('doc.insert_blocks', { nodeId: doc, afterBlockId: null, markdown: '# 第一天\n\n去**伏見稻荷**。' })
   await page.goto(`${BASE}/p/${projectId}`)
-  await page.getByRole('treeitem', { name: '旅費' }).waitFor()
+  await page.getByRole('treeitem', { name: '訂房' }).waitFor()
 
-  await step(page, '試算表下載 xlsx，公式還是公式', async () => {
-    await openFromTree(page, '旅費')
+  await step(page, '資料庫下載 xlsx，並列出沒帶過去的東西', async () => {
+    await openFromTree(page, '訂房')
     await shot(page, 'dialog')
     const icons = await translucentIcons(page)
     assert(icons.length === 0, `translucent icons in ${icons.join(', ')}`)
-    const file = await download(page, '旅費')
-    assert(file.name === '旅費.xlsx', file.name)
-    const ws = (await workbook(file.bytes)).worksheets[0]
-    assert(ws?.getCell('B3').formula === 'SUM(B2:B2)', `B3 is ${JSON.stringify(ws?.getCell('B3').value)}`)
-    assert(ws.getCell('A2').value === '@交通', `A2 is ${JSON.stringify(ws.getCell('A2').value)}`)
-    await close(page, '旅費')
-  })
-
-  await step(page, '試算表下載 csv，帶 BOM，並列出沒帶過去的東西', async () => {
-    await openFromTree(page, '旅費')
-    await dialogOf(page, '旅費').getByRole('radio', { name: /CSV/ }).check()
-    const file = await download(page, '旅費')
-    assert(file.name.endsWith('.csv'), file.name)
-    assert(file.bytes.subarray(0, 3).toString('hex') === 'efbbbf', 'no byte order mark')
-    assert(file.bytes.toString('utf8').includes("'@交通,1200"), file.bytes.toString('utf8'))
-    await dialogOf(page, '旅費').getByText('下面這些沒有帶過去').waitFor()
-    await shot(page, 'left-behind')
-    await close(page, '旅費')
-  })
-
-  await step(page, '資料庫下載 xlsx 和照目前版面的 csv', async () => {
-    await openFromTree(page, '訂房')
     const xlsx = await download(page, '訂房')
     assert(xlsx.name === '訂房.xlsx', xlsx.name)
     const rows = (await workbook(xlsx.bytes)).worksheets[0]?.getSheetValues()
     assert(JSON.stringify(rows).includes('8800'), JSON.stringify(rows))
+    await dialogOf(page, '訂房').getByText('下面這些沒有帶過去').waitFor()
+    await shot(page, 'left-behind')
     await close(page, '訂房')
+  })
+
+  await step(page, '資料庫下載照目前版面的 csv，帶 BOM', async () => {
     await openFromTree(page, '訂房')
     await dialogOf(page, '訂房').getByRole('radio', { name: /CSV/ }).check()
     await dialogOf(page, '訂房')
       .getByRole('radio', { name: /目前的版面/ })
       .check()
     const csv = await download(page, '訂房')
-    assert(csv.bytes.toString('utf8').includes('京都車站旅館,,,8800'), csv.bytes.toString('utf8'))
+    assert(csv.bytes.subarray(0, 3).toString('hex') === 'efbbbf', 'no byte order mark')
+    assert(csv.bytes.toString('utf8').includes('京都車站旅館,,住宿,8800'), csv.bytes.toString('utf8'))
     await close(page, '訂房')
   })
 

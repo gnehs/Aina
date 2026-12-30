@@ -5,8 +5,7 @@ import { outputFile, readGiven } from '../isolate/files'
 import { serve } from '../isolate/serve'
 import '../imports/exceljs-later'
 import { writeDocx, writeMarkdown } from './doc'
-import { type ExportJob, type ExportResult, type Item, readSpool, type SheetCell, type Spooled } from './shape'
-import { writeSheetCsv, writeWorkbook } from './sheet'
+import { type ExportJob, type ExportResult, type Item, readSpool, type Spooled } from './shape'
 import { writeTableCsv, writeTableXlsx } from './table'
 
 const mime = {
@@ -19,12 +18,6 @@ const made = (extension: keyof typeof mime, lost: ExportResult['lost']) => ({ ex
 
 async function write(out: Writable, { head, items }: Spooled, { format, siteUrl }: ExportJob): Promise<ExportResult> {
   switch (head.kind) {
-    case 'sheet': {
-      const cells = items as SheetCell[]
-      return format === 'csv'
-        ? made('csv', await writeSheetCsv(out, cells))
-        : made('xlsx', await writeWorkbook(out, head.tabs, cells))
-    }
     case 'database': {
       const rows = items as Parameters<typeof writeTableCsv>[2]
       return format === 'csv'

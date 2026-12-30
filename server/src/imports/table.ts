@@ -18,8 +18,15 @@ import {
   splitNames,
   type Unread,
 } from '../kinds/database/model'
-import { columnName } from '../kinds/sheet/wire'
-import { type Losses, type ReadTable, type TableHead, type TableOptions, Unreadable, type Value } from './shape'
+import {
+  columnName,
+  type Losses,
+  type ReadTable,
+  type TableHead,
+  type TableOptions,
+  Unreadable,
+  type Value,
+} from './shape'
 
 export type Grid = readonly (readonly Value[])[]
 

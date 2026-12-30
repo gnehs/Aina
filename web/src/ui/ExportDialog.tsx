@@ -11,7 +11,6 @@ const t = text.exporting
 
 type Format = 'xlsx' | 'csv' | 'docx' | 'md'
 const formats: Record<ExportTarget['kind'], readonly Format[]> = {
-  sheet: ['xlsx', 'csv'],
   database: ['xlsx', 'csv'],
   doc: ['docx', 'md'],
 }
@@ -49,8 +48,6 @@ type Made = Output<'export.run'> & { readonly url: string }
 function ExportForm({ target }: { target: ExportTarget }) {
   const { projectId, nodeId, kind } = target
   const [format, setFormat] = useState<Format>(kind === 'doc' ? 'docx' : 'xlsx')
-  const [tabs, setTabs] = useState<readonly string[]>([])
-  const [tab, setTab] = useState('')
   const [tables, setTables] = useState<Output<'database.table_names'>['tables']>([])
   /** Of a database: '' is all of it. */
   const [table, setTable] = useState('')
@@ -58,19 +55,6 @@ function ExportForm({ target }: { target: ExportTarget }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<Made | null>(null)
-
-  useEffect(() => {
-    if (kind !== 'sheet') return
-    const stop = new AbortController()
-    api.call('sheet.read', { projectId, nodeId }, { signal: stop.signal }).then(
-      (read) => {
-        if ('tabs' in read && read.tabs) setTabs(read.tabs.map((x) => x.name))
-      },
-      // Without the list the file still comes out, with the first tab.
-      () => {},
-    )
-    return () => stop.abort()
-  }, [kind, projectId, nodeId])
 
   useEffect(() => {
     if (kind !== 'database') return
@@ -96,7 +80,6 @@ function ExportForm({ target }: { target: ExportTarget }) {
           projectId,
           nodeId,
           format,
-          ...(kind === 'sheet' && format === 'csv' && tab ? { tab } : {}),
           ...(one ? { table: one } : {}),
           ...(one && currentView ? { currentView, viewId } : {}),
         })
@@ -152,21 +135,9 @@ function ExportForm({ target }: { target: ExportTarget }) {
         options={formats[kind].map((f) => ({
           value: f,
           label: t.formats[f].name,
-          hint: kind === 'database' && f === 'xlsx' ? t.typedHint : t.formats[f].hint,
+          hint: t.formats[f].hint,
         }))}
       />
-      {kind === 'sheet' && format === 'csv' && tabs.length > 1 ? (
-        <Field label={t.tab}>
-          <Select name="tab" value={tab} onChange={(e) => setTab(e.currentTarget.value)}>
-            <option value="">{t.firstTab}</option>
-            {tabs.map((name) => (
-              <option key={name} value={name}>
-                {name}
-              </option>
-            ))}
-          </Select>
-        </Field>
-      ) : null}
       {tables.length > 1 ? (
         <Field label={t.table}>
           <Select name="table" value={one ?? ''} onChange={(e) => setTable(e.currentTarget.value)}>

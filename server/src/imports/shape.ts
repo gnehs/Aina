@@ -1,14 +1,23 @@
 /** What passes between the parsing child and the server: plain JSON, nothing trusted beyond its shape. */
 import type { CellValue, Option, PlainType } from '../kinds/database/model'
-import type { CellJson, JsonObject, Range } from '../kinds/sheet/wire'
 
 export const formats = ['xlsx', 'csv', 'docx', 'markdown', 'html', 'text'] as const
 export type Format = (typeof formats)[number]
-export const importKinds = ['sheet', 'database', 'doc'] as const
+export const importKinds = ['database', 'doc'] as const
 export type ImportKind = (typeof importKinds)[number]
 
 export const encodings = ['utf-8', 'big5', 'gb18030', 'shift_jis', 'utf-16le', 'utf-16be'] as const
 export type Encoding = (typeof encodings)[number]
+
+/** The furthest a cell of a worksheet may be, and how many may hold something. */
+export const worksheetLimits = { rows: 100_000, columns: 2_000, cells: 5_000_000 } as const
+
+/** A column as Excel letters it, from 0. */
+export function columnName(column: number): string {
+  let s = ''
+  for (let x = column + 1; x > 0; x = Math.floor((x - 1) / 26)) s = String.fromCharCode(65 + ((x - 1) % 26)) + s
+  return s
+}
 
 /** Something in the file that is not in what was made from it. `where` names the first few places. */
 export type Lost = { readonly what: string; readonly count: number; readonly where: readonly string[] }
@@ -60,20 +69,6 @@ export type WantedTable = TableOptions & { readonly name?: string | undefined }
 export type ReadTable = TableHead & {
   readonly built: readonly { readonly id: string; readonly options: readonly Option[] }[]
   readonly rows: readonly { readonly [columnId: string]: CellValue }[]
-}
-
-/** One worksheet laid out by position, as kinds/sheet/snapshot.ts puts it. */
-export type BookTab = {
-  readonly name: string
-  readonly settings: JsonObject
-  readonly rowCount: number
-  readonly columnCount: number
-  readonly cells: readonly (readonly [row: number, col: number, cell: CellJson])[]
-  readonly merges: readonly Range[]
-  readonly rowData: readonly (readonly [row: number, data: JsonObject])[]
-  readonly colData: readonly (readonly [col: number, data: JsonObject])[]
-  readonly notes: readonly { readonly row: number; readonly col: number; readonly note: string }[]
-  readonly rules: readonly JsonObject[]
 }
 
 export type Picture = { readonly name: string; readonly base64: string }

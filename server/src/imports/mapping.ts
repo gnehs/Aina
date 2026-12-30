@@ -1,8 +1,7 @@
 /** A file's columns onto the columns of a table that already exists. */
 import { text } from '../core/text'
 import { type Column, fold, isLink, readCell } from '../kinds/database/model'
-import { columnName } from '../kinds/sheet/wire'
-import { type Losses, Unreadable } from './shape'
+import { columnName, type Losses, Unreadable } from './shape'
 import { type Laid, readValue, valueText } from './table'
 
 /** Which column of the file (from 1) goes into which column of the table. */

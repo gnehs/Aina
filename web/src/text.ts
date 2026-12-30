@@ -214,15 +214,12 @@ export const text = {
   exporting: {
     title: (name: string) => `匯出「${name}」`,
     format: '格式',
-    typedHint: '日期、數字和勾選照原本的類型',
     formats: {
-      xlsx: { name: 'Excel（.xlsx）', hint: '保留格式和公式' },
+      xlsx: { name: 'Excel（.xlsx）', hint: '日期、數字和勾選照原本的類型' },
       csv: { name: 'CSV（.csv）', hint: '只有值，一次一張表' },
       docx: { name: 'Word（.docx）', hint: '圖片放在檔案裡' },
       md: { name: 'Markdown（.md）', hint: '有圖片時打包成 .zip' },
     },
-    tab: '工作表',
-    firstTab: '第一張看得到的工作表',
     table: '資料表',
     allTables: (n: number) => `全部 ${n} 張，一張一個工作表`,
     rows: '內容',
@@ -381,7 +378,6 @@ export const text = {
     rowsTitle: (name: string) => (name ? `匯入資料到「${name}」` : '匯入資料'),
     fileName: (name: string) => `檔案：${name}`,
     pageTitle: '標題',
-    as: '匯入成',
     reading: '正在讀取檔案…大的檔案可能要十幾秒。',
     updating: '正在更新預覽…',
     importing: '正在匯入，請稍等。',
@@ -417,11 +413,6 @@ export const text = {
     headerRow: '標題列',
     headerNone: '沒有標題列',
     headerAt: (row: number) => `第 ${row} 列`,
-    tabs: '工作表',
-    tabSize: (rows: number, columns: number) =>
-      `${rows.toLocaleString('zh-TW')} 列 × ${columns.toLocaleString('zh-TW')} 欄`,
-    emptyTab: '這個工作表是空的。',
-    sheetPreview: (name: string) => `「${name}」前幾格`,
     tablePreview: '資料預覽',
     rowCount: (total: number, shown: number) =>
       total > shown

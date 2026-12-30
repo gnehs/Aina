@@ -6,23 +6,11 @@
 import type { Lost } from '../imports/shape'
 import type { Column } from '../kinds/database/model'
 import type { DocBlock } from '../kinds/doc/blocks'
-import type { CellJson, JsonObject, Range } from '../kinds/sheet/wire'
 
 export type { Lost }
 
 export const exportFormats = ['xlsx', 'csv', 'docx', 'md'] as const
 export type ExportFormat = (typeof exportFormats)[number]
-
-export type SheetTab = {
-  readonly name: string
-  readonly settings: JsonObject
-  readonly merges: readonly Range[]
-  readonly rowData: Readonly<Record<number, JsonObject>>
-  readonly colData: Readonly<Record<number, JsonObject>>
-  readonly notes: readonly { readonly row: number; readonly col: number; readonly note: JsonObject }[]
-  readonly rules: readonly JsonObject[]
-}
-export type SheetCell = readonly [tab: number, row: number, col: number, cell: CellJson]
 
 export type ImageSource = { readonly path: string; readonly name: string; readonly mime: string }
 
@@ -34,7 +22,6 @@ export type TableHead = {
 }
 
 export type Head =
-  | { readonly kind: 'sheet'; readonly tabs: readonly SheetTab[] }
   | {
       readonly kind: 'database'
       /** In the order of the items, `rows` of which are each one's. */
@@ -48,8 +35,8 @@ export type Head =
       /** What the node of an embed is called for this reader, by the block's id. */
       readonly titles: Readonly<Record<string, string>>
     }
-/** One item per cell, row or block, in order. */
-export type Item = SheetCell | Readonly<Record<string, unknown>> | { readonly block: DocBlock; readonly md: string }
+/** One item per row or block, in order. */
+export type Item = Readonly<Record<string, unknown>> | { readonly block: DocBlock; readonly md: string }
 
 export type ExportJob = {
   readonly spool: string

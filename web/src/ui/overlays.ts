@@ -77,13 +77,12 @@ export function openHistory(target: HistoryTarget) {
 export type ExportTarget = {
   readonly projectId: ProjectId
   readonly nodeId: NodeId
-  readonly kind: 'sheet' | 'database' | 'doc'
+  readonly kind: 'database' | 'doc'
   readonly name: string
 }
 let exportTarget: ExportTarget | null = null
 
-export const canExport = (kind: string): kind is ExportTarget['kind'] =>
-  kind === 'sheet' || kind === 'database' || kind === 'doc'
+export const canExport = (kind: string): kind is ExportTarget['kind'] => kind === 'database' || kind === 'doc'
 
 export function openExport(target: ExportTarget) {
   exportTarget = target

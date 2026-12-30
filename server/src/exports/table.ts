@@ -5,7 +5,6 @@ import { text } from '../core/text'
 import { type Losses, losses } from '../imports/shape'
 import { type CellValue, type Column, cellText, idsOf, namedValue, refOf } from '../kinds/database/model'
 import { BOM, csvLine } from './csv'
-import { tabNames } from './formula'
 import { type TableHead, xmlSafe } from './shape'
 
 type Cells = Readonly<Record<string, CellValue>>
@@ -20,6 +19,23 @@ const excelFrom = '1900-03-01'
 function dateOf(value: string): Date | null {
   const [y = 0, mo = 1, d = 1, h = 0, mi = 0] = value.split(/[-T:]/).map(Number)
   return value < excelFrom ? null : new Date(Date.UTC(y, mo - 1, d, h, mi))
+}
+
+/** Names Excel accepts: 31 characters, none of `[]:*?/\`, no apostrophe at either end, unique whatever the case. */
+export function tabNames(names: readonly string[]): string[] {
+  const taken = new Set<string>(['history'])
+  const clip = (s: string, n: number) => {
+    const cut = s.slice(0, n)
+    return /[\uD800-\uDBFF]$/.test(cut) ? cut.slice(0, -1) : cut
+  }
+  return names.map((name) => {
+    const bare = name.replace(/[[\]:*?/\\]|\p{Cc}/gu, '_').replace(/^'+|'+$/g, '')
+    const base = clip(bare.toWellFormed(), 31).replace(/'+$/, '') || text.exports.unnamedTab
+    let free = base
+    for (let n = 2; taken.has(free.toLowerCase()); n++) free = `${clip(base, 31 - ` (${n})`.length)} (${n})`
+    taken.add(free.toLowerCase())
+    return free
+  })
 }
 
 /** One worksheet to a table. */

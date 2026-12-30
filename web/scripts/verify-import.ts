@@ -238,16 +238,14 @@ try {
     await item('回來後').waitFor()
   })
 
-  await step(page, '把 xlsx 拖到兩個節點之間，匯入成試算表，落在那個位置', async () => {
+  await step(page, '把 xlsx 拖到兩個節點之間，匯入成資料庫，落在那個位置', async () => {
     await dropFiles(ann, [fixture('行程.xlsx')], item('出發前'), 0.9, async () => {
       same('the line', await item('出發前').getAttribute('data-file-drop'), 'after')
       await shot(page, 'tree-drop')
     })
     await dialog.getByRole('heading', { name: '匯入檔案' }).waitFor()
-    await dialog.getByRole('radio', { name: '試算表' }).waitFor()
-    assert(await dialog.getByRole('radio', { name: '試算表' }).isChecked(), 'a sheet is suggested')
     await dialog.locator('.import-table td').first().waitFor()
-    await shot(page, 'dialog-sheet')
+    same('no choice of what it becomes', await dialog.getByRole('radio').count(), 0)
     await submit.click()
     await waitForNode()
     same('order', await topTitles(), ['出發前', '行程', '回來後'])
@@ -350,7 +348,6 @@ try {
     await row.waitFor()
     await row.click({ button: 'right' })
     await page.getByRole('menuitem', { name: '匯入成頁面…' }).click()
-    await dialog.getByRole('radio', { name: '資料庫' }).check()
     await dialog.locator('.import-table.columns').waitFor()
     assert(!(await dialog.getByRole('button', { name: '只放在檔案庫' }).isVisible()), 'it is in the library already')
     await dialog.getByRole('button', { name: '取消' }).click()

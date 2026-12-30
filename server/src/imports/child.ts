@@ -6,12 +6,11 @@ import { serve } from '../isolate/serve'
 import type { Column } from '../kinds/database/model'
 import { limits } from '../kinds/database/model'
 import './exceljs-later'
-import { partsLost, toGrid, toTabs } from './book'
+import { partsLost, toGrid } from './book'
 import { readDocText, readDocx } from './document'
 import { type MappedRow, type Mapping, mapRows } from './mapping'
 import {
   type Answer,
-  type BookTab,
   type DocSource,
   type Losses,
   losses,
@@ -24,7 +23,6 @@ import {
 } from './shape'
 import { buildRows, type Grid, type Laid, layOut, sampleRows, valueText } from './table'
 import { readRows, readText } from './text-file'
-import { textTab } from './text-tab'
 import { openBook } from './xlsx'
 
 async function answer<T>(work: (lost: ReturnType<typeof losses>) => T | Promise<T>): Promise<Answer<T>> {
@@ -57,10 +55,10 @@ async function bookOf(source: Source, lost: Losses): Promise<Book> {
   }
   const book = await openBook(bytesOf(source))
   // A hidden tab is often a list the others use.
-  const seen = book.sheets.filter((s) => s.ws.state === 'visible' && s.ws.actualRowCount > 0)
-  const first = seen[0] ?? book.sheets.find((s) => s.ws.state === 'visible') ?? book.sheets[0]
-  const usual = seen.length ? seen.map((s) => s.ws.name) : first ? [first.ws.name] : []
-  const tabs = book.sheets.map(({ ws }) => ({
+  const seen = book.sheets.filter((ws) => ws.state === 'visible' && ws.actualRowCount > 0)
+  const first = seen[0] ?? book.sheets.find((ws) => ws.state === 'visible') ?? book.sheets[0]
+  const usual = seen.length ? seen.map((ws) => ws.name) : first ? [first.name] : []
+  const tabs = book.sheets.map((ws) => ({
     name: ws.name,
     rows: ws.actualRowCount,
     columns: ws.actualColumnCount,
@@ -71,9 +69,9 @@ async function bookOf(source: Source, lost: Losses): Promise<Book> {
     tabs,
     usual,
     open(tab, lost) {
-      const chosen = tab === undefined ? first : book.sheets.find((s) => s.ws.name === tab)
-      if (!chosen) throw new Unreadable(text.imports.unreadable.tab(book.sheets.map((s) => s.ws.name)))
-      return { encoding: null, tabs, tab: chosen.ws.name, grid: toGrid(chosen, lost) }
+      const chosen = tab === undefined ? first : book.sheets.find((ws) => ws.name === tab)
+      if (!chosen) throw new Unreadable(text.imports.unreadable.tab(book.sheets.map((ws) => ws.name)))
+      return { encoding: null, tabs, tab: chosen.name, grid: toGrid(chosen, lost) }
     },
   }
 }
@@ -147,12 +145,6 @@ const jobs = {
         .slice(0, sampleRows)
         .map((r) => laid.columns.map((c) => valueText(r.values[c.source - 1]).slice(0, 200)))
       return { ...headOf(opened, laid), ...mapped, sample }
-    }),
-
-  book: (source: Source): Promise<Answer<BookTab[]>> =>
-    answer(async (lost) => {
-      if (source.format === 'csv') return [textTab(readRows(readText(bytesOf(source), source.encoding).text))]
-      return toTabs(await openBook(bytesOf(source)), lost)
     }),
 
   document: (source: Source): Promise<Answer<DocSource>> =>

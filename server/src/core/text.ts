@@ -1049,10 +1049,10 @@ const words = {
   imports: {
     actions: {
       preview:
-        '看檔案庫裡的一個檔案匯入後會是什麼樣子，不會改動任何東西。fileId 用 list_files 查，或先用 create_upload_url 上傳。能匯入：Excel（.xlsx、.xlsm）成試算表或資料庫，CSV 和 TSV 成資料庫或試算表，Word（.docx）、Markdown、HTML、純文字成文件。into 不填就用建議的那種。匯入成資料庫時，一張工作表變成一張資料表，一次預覽一張：回傳 tabs 是檔案裡全部的工作表（usual 是沒指定時會匯入的），以及這一張找到的標題列、每一欄的名稱和類型、前 20 列。要看別張或改讀法就給 table：tab 是工作表名稱，headerRow 是標題在第幾列（從 1 算，null 表示沒有標題列），columns 是要匯入的欄（source 是檔案裡的第幾欄，從 1 算）。中文變亂碼時用 encoding 指定編碼。lost 是不會帶過來的東西，匯入前先告訴使用者。',
+        '看檔案庫裡的一個檔案匯入後會是什麼樣子，不會改動任何東西。fileId 用 list_files 查，或先用 create_upload_url 上傳。能匯入：Excel（.xlsx、.xlsm）、CSV 和 TSV 匯入成資料庫，Word（.docx）、Markdown、HTML、純文字匯入成文件。公式匯入的是檔案裡存的計算結果。匯入成資料庫時，一張工作表變成一張資料表，一次預覽一張：回傳 tabs 是檔案裡全部的工作表（usual 是沒指定時會匯入的），以及這一張找到的標題列、每一欄的名稱和類型、前 20 列。要看別張或改讀法就給 table：tab 是工作表名稱，headerRow 是標題在第幾列（從 1 算，null 表示沒有標題列），columns 是要匯入的欄（source 是檔案裡的第幾欄，從 1 算）。中文變亂碼時用 encoding 指定編碼。lost 是不會帶過來的東西，匯入前先告訴使用者。',
       run: '把檔案庫裡的一個檔案匯入成新的節點，放在 parentId 底下（null 是最上層）。建議先用 preview_import 預覽。匯入成資料庫時，tables 是要匯入的工作表，每一項的 tab、headerRow、columns 和預覽的 table 一樣，另外可以用 name 取資料表的名稱；不寫 tables 就匯入每一張看得到而且有內容的工作表，全部放進同一個資料庫。原本的檔案留在檔案庫，回傳的 lost 是沒有帶過來的東西，請轉告使用者。',
       tables:
-        '把檔案庫裡的 Excel 或 CSV 匯入現有的資料庫，每一張工作表變成一張新的資料表。tables 的寫法和 import_file 一樣，建議先用 preview_import（into: database）預覽。名稱和現有的表重複時會自動加上編號，自己用 name 指定的則會退回。要把列加進已經有的表，請用 import_rows。',
+        '把檔案庫裡的 Excel 或 CSV 匯入現有的資料庫，每一張工作表變成一張新的資料表。tables 的寫法和 import_file 一樣，建議先用 preview_import 預覽。名稱和現有的表重複時會自動加上編號，自己用 name 指定的則會退回。要把列加進已經有的表，請用 import_rows。',
       previewRows:
         '看一個檔案匯入現有的資料表會怎樣，不會改動任何東西。nodeId 是資料庫，intoTable 是表名或編號，資料庫只有一張表時可以不寫；table 是要讀檔案裡的哪一張工作表和標題列。欄位依名稱對應，要自己指定就用 mapping（source 是檔案裡的第幾欄，從 1 算；column 是資料表的欄位名稱）。match 填一個欄位名稱，就用那一欄比對：值相同的列更新，沒有的新增。回傳會新增、更新和不變的列數；mapping 是空的表示沒有任何一欄對得上，請看 preview.columns 自己指定。',
       rows: '把檔案裡的列匯入現有的資料表，參數和 preview_import_rows 一樣。不填 match 就全部加在最後面；填了就用那一欄比對，更新已有的列、新增沒有的列，動手前會自動建立還原點。檔案裡空白的格子不會清掉原本的值。',
@@ -1062,10 +1062,9 @@ const words = {
     pictureFolder: (title: string) => `${title}的圖片`,
     column: '欄',
     columnAt: (letters: string) => `欄 ${letters}`,
-    originalFormula: (formula: string) => `原本的公式：${formula}`,
     issues: {
       cannot: (kind: string) => `這種檔案不能匯入成${kind}`,
-      kinds: { sheet: '試算表', database: '資料庫', doc: '文件' },
+      kinds: { database: '資料庫', doc: '文件' },
       optionsOnlyInTables: (field: string) => `${field} 只有匯入成資料庫時才用得到`,
       encodingOnlyInText: '只有文字檔（CSV、Markdown、HTML、純文字）能指定編碼',
       noMapping: '檔案裡沒有任何一欄對得上這張資料表的欄位。請用 mapping 指定哪一欄放進哪個欄位',
@@ -1092,9 +1091,6 @@ const words = {
       columnTwice: '兩欄不能放進同一個欄位',
       sameName: (name: string) => `有兩欄都叫「${name}」，請改成不同的名稱`,
       tab: (names: readonly string[]) => `沒有這個工作表。這個檔案有：${names.slice(0, 50).join('、')}`,
-      tooManyTabs: (max: number) => `工作表太多了，最多 ${max} 個`,
-      tooManyCells: (max: number) =>
-        `內容太多了，一份試算表最多 ${max.toLocaleString('en-US')} 格。資料多的時候請匯入成資料庫`,
       tooManyColumns: (found: number, max: number) => `有 ${found} 欄，一張資料表最多 ${max} 欄。請只選需要的欄位`,
       tooManyRows: (found: number, max: number) =>
         `有 ${found.toLocaleString('en-US')} 列，一張資料表最多 ${max.toLocaleString('en-US')} 列。請拆成幾個檔案`,
@@ -1104,7 +1100,6 @@ const words = {
         `有 ${found} 張工作表，一個資料庫最多 ${max} 張資料表。請只選需要的`,
       sheetTooBig: (name: string, rows: number, columns: number) =>
         `「${name}」太大了，一個工作表最多 ${rows.toLocaleString('en-US')} 列、${columns.toLocaleString('en-US')} 欄`,
-      sheetTooFull: (name: string) => `「${name}」的合併儲存格或備註太多了`,
       tooMuchText: '內容太多了，一次最多匯入 500 萬字。請拆成幾個檔案，或只選需要的欄位',
     },
     lost: {
@@ -1119,15 +1114,6 @@ const words = {
       noTarget: (column: string) => `「${column}」連到的資料表看不到`,
       formulaError: '計算結果是錯誤的公式',
       uncomputed: '檔案裡沒有存計算結果的公式',
-      formulaOutside: '用到其他檔案的公式，只留下計算結果',
-      formulaUnknown: 'Aina 算不出來的公式，保留原本的值，公式寫在備註裡',
-      formulaDiffers: '重新計算後和檔案裡不同的值',
-      notCalculated: '公式還沒有重新計算，先顯示檔案裡的值',
-      fill: '漸層或花紋的底色',
-      validation: '資料驗證的規則',
-      conditional: '條件式格式',
-      filter: '篩選的設定',
-      protection: '工作表的保護',
       pictures: '圖片',
       charts: '圖表',
       pivots: '樞紐分析表（留下數字）',
@@ -1135,7 +1121,6 @@ const words = {
       threads: '註解的對話',
       notes: '備註',
       merged: '合併儲存格，只有左上角那格有值',
-      link: '不能開的連結，留下文字',
       linkAddress: '連結的網址，留下文字',
       headers: '頁首',
       footers: '頁尾',
@@ -1249,37 +1234,25 @@ const words = {
   },
   exports: {
     folder: '匯出',
-    listTab: '下拉選單清單',
+    unnamedTab: '工作表',
     hiddenEmbed: '嵌入的內容',
     actions: {
-      run: '把試算表、資料庫或文件匯出成一般人能開的檔案，回傳 15 分鐘內有效的下載網址。試算表和資料庫可選 xlsx 或 csv，文件可選 docx 或 md（有圖片時是 zip）。csv 一次一張：試算表用 tab 指定工作表，資料庫用 table 指定資料表（表名或編號）。資料庫匯出 xlsx 時每張資料表一個工作表，給 table 就只匯出那一張。加 currentView 就照那張表版面的篩選、排序和隱藏欄（第一個版面，或 viewId 指定的那個）。lost 列出檔案裡帶不過去的東西',
+      run: '把資料庫或文件匯出成一般人能開的檔案，回傳 15 分鐘內有效的下載網址。資料庫可選 xlsx 或 csv，文件可選 docx 或 md（有圖片時是 zip）。csv 一次一張資料表，用 table 指定（表名或編號）。資料庫匯出 xlsx 時每張資料表一個工作表，給 table 就只匯出那一張。加 currentView 就照那張表版面的篩選、排序和隱藏欄（第一個版面，或 viewId 指定的那個）。lost 列出檔案裡帶不過去的東西',
       save: '匯出成檔案並直接存進檔案庫的「匯出」資料夾，每次都是新檔案。參數和 export_node 一樣',
     },
     issues: {
-      kind: '只有試算表、資料庫和文件可以匯出',
+      kind: '只有資料庫和文件可以匯出',
       format: (possible: string) => `這種節點只能匯出成 ${possible}`,
-      tabOnlyInCsv: 'tab 只用在試算表匯出 csv',
       viewOnlyInTables: 'currentView 和 viewId 只用在資料庫',
       tableOnlyInDatabase: 'table 只用在資料庫',
       tooBigTogether: '這個資料庫太大了，不能一次全部匯出。請用 table 一次匯出一張資料表',
-      noTab: (names: string) => `沒有這張工作表。這個試算表有：${names}`,
       busy: '現在有太多匯出在進行，請稍後再試',
       tooLarge: '內容太大或太複雜，沒辦法做成這個格式',
     },
     lost: {
-      notCalculated: '公式沒有重新計算，檔案裡是上次算出的值',
-      csvLooks: 'csv 只保留值，不含樣式、合併和備註',
-      csvFormulas: '公式只留下算出的值',
-      otherTabs: '沒有放進這個檔案的其他工作表',
       otherTables: '沒有放進這個檔案的其他資料表',
       tabRenamed: '為了讓 Excel 打得開而改名的工作表',
       controlChars: '拿掉了檔案格式放不下的控制字元',
-      longText: '超過一格 32,767 字上限而被截斷的文字',
-      partLink: '只套在部分文字上的連結，改成整格一個連結或只留文字',
-      rotation: '旋轉的文字角度超過 90 度時改成 90 度',
-      merge: '重疊而無法合併的儲存格',
-      validation: 'Excel 沒有的資料驗證規則',
-      checkboxValues: '自訂勾選值的核取方塊，變成下拉清單',
       optionColors: '單選、多選的選項顏色',
       oldDate: '1900 年 3 月以前的日期，寫成文字',
       separatorInOption: '名稱裡有分隔符號的多個項目，再匯入會被拆開',
