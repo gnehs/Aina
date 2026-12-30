@@ -61,7 +61,6 @@ const words = {
     nodeHasChildren: '這個節點底下還有其他節點，不能整個移除',
     treeCorrupt: '樹的結構已損壞（父節點形成循環），請倒回到較早的還原點',
     builtInTool: '終端機和瀏覽器現在每個專案都有，不再放在樹上，所以這個修改不能撤銷',
-    noSpreadsheets: 'Aina 現在沒有試算表，所以試算表的修改不能撤銷',
     nodeNotDeleted: '這個節點沒有被刪除，不需要復原',
     parentDeleted: '要放進去的位置已經被刪除',
     afterNotSibling: 'afterId 必須是新父節點底下的節點，或填 null 排第一個',
@@ -727,18 +726,6 @@ const words = {
       startupHead: ['環境變數', '說明', '為什麼不能在畫面改'],
       none: '空白',
       startup: '只能在啟動前決定',
-    },
-  },
-  /** What was written about spreadsheets while there were any: only for reading old history (docs/decisions/86). */
-  sheet: {
-    describe: {
-      insertRows: (tab: string, at: number, n: number) => `在「${tab}」第 ${at + 1} 列插入 ${n} 列`,
-      insertCols: (tab: string, at: string, n: number) => `在「${tab}」${at} 欄插入 ${n} 欄`,
-      removeRows: (tab: string, at: number, n: number) => `刪除「${tab}」第 ${at + 1} 列起的 ${n} 列`,
-      removeCols: (tab: string, at: string, n: number) => `刪除「${tab}」${at} 欄起的 ${n} 欄`,
-      move: (tab: string) => `移動「${tab}」的列或欄`,
-      addTab: (tab: string) => `新增工作表「${tab}」`,
-      removeTab: (tab: string) => `刪除工作表「${tab}」`,
     },
   },
   database: {

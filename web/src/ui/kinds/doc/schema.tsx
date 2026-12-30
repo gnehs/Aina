@@ -30,10 +30,10 @@ import {
 import { StoredImage } from './images'
 
 /** The kinds an embed may point at, as in server/src/kinds/doc/blocks.ts. */
-const EMBED_KINDS = ['sheet', 'database', 'dashboard', 'app'] as const
+const EMBED_KINDS = ['database', 'dashboard', 'app'] as const
 type EmbedKind = (typeof EMBED_KINDS)[number]
 
-const EMBED_URL = /^aina:\/\/(sheet|database|dashboard|app)\/([A-Za-z0-9_-]{1,64})(?:\?view=([A-Za-z0-9_-]{0,64}))?$/
+const EMBED_URL = /^aina:\/\/(database|dashboard|app)\/([A-Za-z0-9_-]{1,64})(?:\?view=([A-Za-z0-9_-]{0,64}))?$/
 
 function parseEmbedUrl(url: string): { kind: EmbedKind; target: string; view: string } | null {
   const m = EMBED_URL.exec(url)

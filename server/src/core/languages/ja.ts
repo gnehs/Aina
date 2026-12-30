@@ -62,7 +62,6 @@ const words = {
     treeCorrupt: 'ツリーの構造が壊れています（親ノードが循環しています）。以前の復元ポイントに巻き戻してください',
     builtInTool:
       'ターミナルとブラウザは、今はどのプロジェクトにも備わっていてツリーには置かないため、この変更は元に戻せません',
-    noSpreadsheets: 'Ainaにはスプレッドシートがなくなったため、スプレッドシートの変更は元に戻せません',
     nodeNotDeleted: 'このノードは削除されていないため、復元は不要です',
     parentDeleted: '入れる場所がすでに削除されています',
     afterNotSibling: 'afterIdには、新しい親ノードの直下にあるノードを指定してください。先頭に置く場合はnullです',
@@ -852,17 +851,6 @@ const words = {
       startupHead: ['環境変数', '説明', '画面で変更できない理由'],
       none: '空欄',
       startup: '起動前にのみ設定可',
-    },
-  },
-  sheet: {
-    describe: {
-      insertRows: (tab: string, at: number, n: number) => `「${tab}」の${at + 1}行目に${n}行を挿入`,
-      insertCols: (tab: string, at: string, n: number) => `「${tab}」の${at}列に${n}列を挿入`,
-      removeRows: (tab: string, at: number, n: number) => `「${tab}」の${at + 1}行目から${n}行を削除`,
-      removeCols: (tab: string, at: string, n: number) => `「${tab}」の${at}列から${n}列を削除`,
-      move: (tab: string) => `「${tab}」の行または列を移動`,
-      addTab: (tab: string) => `シート「${tab}」を追加`,
-      removeTab: (tab: string) => `シート「${tab}」を削除`,
     },
   },
   database: {

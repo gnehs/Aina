@@ -7,7 +7,6 @@ import { text } from './text'
  */
 type Groups = {
   readonly database: typeof text.database.describe
-  readonly sheet: typeof text.sheet.describe
 }
 export type Saying = {
   /** `database.add`, `type.text`. */
@@ -43,8 +42,7 @@ const isSaying = (v: object): v is Saying =>
 function tell(line: Line | number): string | number {
   if (typeof line !== 'object') return line
   const [group, key = ''] = line.say.split('.')
-  const words: Readonly<Record<string, unknown>> =
-    group === 'type' ? text.database.types : group === 'sheet' ? text.sheet.describe : text.database.describe
+  const words: Readonly<Record<string, unknown>> = group === 'type' ? text.database.types : text.database.describe
   const how = Object.hasOwn(words, key) ? words[key] : undefined
   if (typeof how === 'string') return how
   // Written by a later version: what it was about is still worth more than nothing.

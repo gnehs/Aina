@@ -511,8 +511,8 @@ export const text: WebWords = {
       /** Several of the lines below, for one change. */
       several: (said: readonly string[]) => said.join('；'),
       create: (title: string) => `创建“${title}”`,
-      imported: (name: string, amount: number, kind: NodeKind | 'sheet') =>
-        `从“${name}”导入（${amount.toLocaleString('zh-CN')} ${kind === 'sheet' ? '格' : kind === 'database' ? '行' : '段'}）`,
+      imported: (name: string, amount: number, kind: NodeKind) =>
+        `从“${name}”导入（${amount.toLocaleString('zh-CN')} ${kind === 'database' ? '行' : '段'}）`,
       rename: (from: string, to: string) => `把“${from}”改名为“${to}”`,
       addDoc: (title: string) => `替“${title}”这一行添加正文`,
       move: (title: string) => `移动“${title}”`,
@@ -527,10 +527,6 @@ export const text: WebWords = {
       undo: (n: number) => `撤销了 ${n} 条修改`,
       undoOf: (what: string) => `撤销了“${what.replaceAll('“', '‘').replaceAll('”', '’')}”`,
       rows: (n: number) => `改了 ${n} 个地方`,
-      sheetCells: (tab: string, ranges: readonly string[], all: boolean) =>
-        `改了${tab ? `“${tab}”的 ` : ' '}${ranges.join('、')}${all ? '' : ' 等'}`,
-      sheetMany: (n: number) => `，共 ${n.toLocaleString('zh-CN')} 格`,
-      sheetOther: '改了格式或设置',
       fileAdded: (name: string) => `上传“${name}”`,
       filesAdded: (n: number, folder: string | null) =>
         `上传 ${n.toLocaleString('zh-CN')} 个文件${folder ? `到“${folder}”` : ''}`,
@@ -1559,7 +1555,7 @@ export const text: WebWords = {
       remove: '移除',
     },
     embed: {
-      kind: { sheet: '电子表格', database: '数据库', dashboard: '仪表盘', app: '应用程序' } as Record<string, string>,
+      kind: { database: '数据库', dashboard: '仪表盘', app: '应用程序' } as Record<string, string>,
       open: '打开',
       missing: '找不到这个节点，可能已删除或你看不到',
       untitled: '（没有名称）',

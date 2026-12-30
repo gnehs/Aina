@@ -273,7 +273,7 @@ describe('what Aina refuses instead of losing (decision 15-1 section 1)', () => 
     expect(parseMarkdown('![x](data:image/png;base64,AAAA)\n').ok).toBe(false)
   })
   test('links to the web, mail, phone, this site, a fragment and an embed address are kept', () => {
-    const md = '[a](https://a.b) [b](mailto:x@y.z) [c](tel:123) [d](/p/x) [e](#top) [f](aina://sheet/nd_1)\n'
+    const md = '[a](https://a.b) [b](mailto:x@y.z) [c](tel:123) [d](/p/x) [e](#top) [f](aina://database/nd_1)\n'
     const r = roundTrip(md)
     expect(r.md1).toBe(md)
   })
@@ -454,12 +454,12 @@ describe('block checks', () => {
 describe('embeds (decision 15-1 section 3)', () => {
   const doc = `${[
     '旅行計畫',
-    '![預算表](aina://sheet/01JH8XQ2K7)',
+    '![預算表](aina://database/01JH8XQ2K7)',
     '![](aina://database/nd_unseen?view=calendar)',
     '![](aina://dashboard/dash_42)',
     '![](aina://app/ledger)',
     '![照片](https://example.com/a.png)',
-    '[只是連結](aina://sheet/01JH8XQ2K7)',
+    '[只是連結](aina://database/01JH8XQ2K7)',
   ].join('\n\n')}\n`
 
   test('the embed line round-trips unchanged, titled only with what the reader can see', () => {
@@ -471,9 +471,9 @@ describe('embeds (decision 15-1 section 3)', () => {
     expect(stripIds(parse(markdown))).toEqual(stripIds(b1))
   })
   test('the title an agent writes is not kept: the node says what it is called', () => {
-    const [b] = parse('![2026 薪資表](aina://sheet/nd_unseen)\n')
+    const [b] = parse('![2026 薪資表](aina://database/nd_unseen)\n')
     expect(JSON.stringify(b)).not.toContain('薪資')
-    expect(toMarkdown(b ? [b] : []).markdown).toBe('![](aina://sheet/nd_unseen)\n')
+    expect(toMarkdown(b ? [b] : []).markdown).toBe('![](aina://database/nd_unseen)\n')
   })
   test('a title in the block itself is refused, not stored', () => {
     const props = { kind: 'database', target: 'nd_1', view: '', title: '薪資' }

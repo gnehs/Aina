@@ -3,12 +3,10 @@
  * the browser's Markdown editor (decision 47) read and write them with the same code.
  */
 
-/** `sheet`: written before 0.6 (docs/decisions/86). The line stays as it was and shows that there is nothing. */
-export const EMBED_KINDS = ['sheet', 'database', 'dashboard', 'app'] as const
+export const EMBED_KINDS = ['database', 'dashboard', 'app'] as const
 export type EmbedKind = (typeof EMBED_KINDS)[number]
 
-export const EMBED_URL =
-  /^aina:\/\/(sheet|database|dashboard|app)\/([A-Za-z0-9_-]{1,64})(?:\?view=([A-Za-z0-9_-]{1,64}))?$/
+export const EMBED_URL = /^aina:\/\/(database|dashboard|app)\/([A-Za-z0-9_-]{1,64})(?:\?view=([A-Za-z0-9_-]{1,64}))?$/
 
 export function parseEmbedUrl(url: string): { kind: EmbedKind; target: string; view: string } | null {
   const m = EMBED_URL.exec(url)

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test'
 import type { Change } from '../../domain'
-import { entriesOf, groupsOf, plainBlock, rangesOf } from './changes'
+import { entriesOf, groupsOf, plainBlock } from './changes'
 
 const block = (json: object, md = '') => ({ content: JSON.stringify(json), md })
 
@@ -27,14 +27,6 @@ test('the cells of a table and the items below an item are part of it', () => {
   expect(plainBlock(block({ type: 'table', content: table }))?.text).toBe('項目 金額 機票')
   const nested = { type: 'bulletListItem', content: text('行李'), children: [{ content: text('護照') }] }
   expect(plainBlock(block(nested))?.text).toBe('行李 護照')
-})
-
-test('cells side by side are one range, by sheet, and what does not touch stays apart', () => {
-  const cells = ['A17', 'B17', 'A16', 'A18', 'B18', 'D2'].map((c) => `工作表1!${c}`)
-  expect(rangesOf([...cells, '花費!AA9', '花費!AB9'])).toEqual([
-    { tab: '工作表1', ranges: ['D2', 'A16', 'A17:B18'] },
-    { tab: '花費', ranges: ['AA9:AB9'] },
-  ])
 })
 
 const change = (id: string, more: Partial<Change> = {}): Change =>

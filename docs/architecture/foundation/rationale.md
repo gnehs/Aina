@@ -836,5 +836,4 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 ### 拿掉試算表（決定 86）
 
 800. **`kinds/sheet/` 只剩 migration。** `0001` 已經發布，不能改也不能刪；`0002` 把底下的頁面移走，再刪掉整套表。舊還原點打開時照順序跑這兩支，所以不用另外處理。`migrations/` 的資料夾名稱就是那一套的名稱，留著才接得上。
-801. **不再有的種類只寫在 `core/kinds.ts` 的 `formerSheet`。** 紀錄和文件裡還有它的字，所以三個地方認得：`core/nodes.ts` 的 `whyNoMore`（不能再建立，撤銷也不行）、`changes/history.ts` 的撤銷（那個節點的列一律略過，全部都是就拒絕），和文件語法的嵌入。嵌入一定要認得：認不得的 `aina:` 圖片會被退回，那份文件就不能再整份寫入。
-802. **`defineTable` 沒有 `derived`，committer 沒有 `ownRevs`，還原沒有 `carry`。** 三個都只有試算表在用。
+801. **`defineTable` 沒有 `derived`，committer 沒有 `ownRevs`，還原沒有 `carry`。** 三個都只有試算表在用。

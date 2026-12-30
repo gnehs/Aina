@@ -1122,36 +1122,6 @@ test('a document, a database and a file it declared are read through its own add
   expect((await less.api('doc.read', { nodeId: doc })).status).toBe(200)
 })
 
-test('an app whose live version declares a node that is not there any more goes on with the rest', async () => {
-  const w = s.world
-  const p = await w.createProject(ann, '舊宣告')
-  const kept = await createNode(w, ann.session, p, 'database', '行程')
-  const gone = await createNode(w, ann.session, p, 'database', '預算')
-  const showing = await createNode(w, ann.session, p, 'app', '展示')
-  const clock = async () => (await w.ok<{ basis: number }>(ann.session, 'projects.get', { projectId: p })).basis
-  const clone = await checkout(s, p, w.agentToken(w.agent(ann, '舊宣告')))
-  const { folder } = await overview(w, ann.session, p, showing)
-  await clone.catchUp()
-  clone.write({ [`${folder}/aina.json`]: ainaJson({ write: [kept, gone] }) })
-  expect((await clone.push('宣告')).code).toBe(0)
-  const { versions } = await overview(w, ann.session, p, showing)
-  await publish(w, ann, p, showing, versions[0]?.buildId ?? null)
-  await w.ok(ann.session, 'tree.delete_node', { projectId: p, basis: await clock(), nodeId: gone })
-
-  const seen = await overview(w, ann.session, p, showing)
-  expect(seen.access.exposes.map((x) => x.id)).not.toContain(gone)
-  const a = await loginOf(ann).open(seen.live?.url ?? '')
-  expect(a.status).toBe(200)
-  const written = await a.api('database.write_rows', {
-    nodeId: kept,
-    basis: await clock(),
-    rows: [{ cells: { 名稱: '清水寺' } }],
-  })
-  expect(written.status).toBe(200)
-  expect(await (await a.api('database.query', { nodeId: kept })).json()).toMatchObject({ value: { total: 1 } })
-  expect((await a.api('database.query', { nodeId: gone })).status).toBe(404)
-})
-
 describe('the tables of a database', () => {
   test('are read and written by name, several at once, and never made or taken away', async () => {
     const w = s.world

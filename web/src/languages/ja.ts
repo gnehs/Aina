@@ -520,8 +520,8 @@ export const text: WebWords = {
       /** Several of the lines below, for one change. */
       several: (said: readonly string[]) => said.join('、'),
       create: (title: string) => `「${title}」を作成`,
-      imported: (name: string, amount: number, kind: NodeKind | 'sheet') =>
-        `「${name}」からインポート（${count(amount)}${kind === 'sheet' ? 'セル' : kind === 'database' ? '行' : 'ブロック'}）`,
+      imported: (name: string, amount: number, kind: NodeKind) =>
+        `「${name}」からインポート（${count(amount)}${kind === 'database' ? '行' : 'ブロック'}）`,
       addDoc: (title: string) => `「${title}」の行に本文を追加`,
       rename: (from: string, to: string) => `「${from}」の名前を「${to}」に変更`,
       move: (title: string) => `「${title}」を移動`,
@@ -536,10 +536,6 @@ export const text: WebWords = {
       undo: (n: number) => `${n}件の変更を元に戻した`,
       undoOf: (what: string) => `「${what.replaceAll('「', '『').replaceAll('」', '』')}」を元に戻した`,
       rows: (n: number) => `${n}か所を変更`,
-      sheetCells: (tab: string, ranges: readonly string[], all: boolean) =>
-        `${tab ? `「${tab}」の` : ''}${ranges.join('、')}${all ? '' : 'など'}を変更`,
-      sheetMany: (n: number) => `（計${count(n)}セル）`,
-      sheetOther: '書式または設定を変更',
       fileAdded: (name: string) => `「${name}」をアップロード`,
       filesAdded: (n: number, folder: string | null) =>
         `${folder ? `「${folder}」に` : ''}${count(n)}件のファイルをアップロード`,
@@ -1604,7 +1600,6 @@ export const text: WebWords = {
     },
     embed: {
       kind: {
-        sheet: 'スプレッドシート',
         database: 'データベース',
         dashboard: 'ダッシュボード',
         app: 'アプリ',

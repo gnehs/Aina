@@ -511,8 +511,8 @@ export const text = {
       /** Several of the lines below, for one change. */
       several: (said: readonly string[]) => said.join('；'),
       create: (title: string) => `建立「${title}」`,
-      imported: (name: string, amount: number, kind: NodeKind | 'sheet') =>
-        `從「${name}」匯入（${amount.toLocaleString('zh-TW')} ${kind === 'sheet' ? '格' : kind === 'database' ? '列' : '段'}）`,
+      imported: (name: string, amount: number, kind: NodeKind) =>
+        `從「${name}」匯入（${amount.toLocaleString('zh-TW')} ${kind === 'database' ? '列' : '段'}）`,
       rename: (from: string, to: string) => `把「${from}」改名為「${to}」`,
       addDoc: (title: string) => `替「${title}」這一列新增內文`,
       move: (title: string) => `搬移「${title}」`,
@@ -527,10 +527,6 @@ export const text = {
       undo: (n: number) => `撤銷了 ${n} 筆修改`,
       undoOf: (what: string) => `撤銷了「${what.replaceAll('「', '『').replaceAll('」', '』')}」`,
       rows: (n: number) => `改了 ${n} 個地方`,
-      sheetCells: (tab: string, ranges: readonly string[], all: boolean) =>
-        `改了${tab ? `「${tab}」的 ` : ' '}${ranges.join('、')}${all ? '' : ' 等'}`,
-      sheetMany: (n: number) => `，共 ${n.toLocaleString('zh-TW')} 格`,
-      sheetOther: '改了格式或設定',
       fileAdded: (name: string) => `上傳「${name}」`,
       filesAdded: (n: number, folder: string | null) =>
         `上傳 ${n.toLocaleString('zh-TW')} 個檔案${folder ? `到「${folder}」` : ''}`,
@@ -1559,7 +1555,7 @@ export const text = {
       remove: '移除',
     },
     embed: {
-      kind: { sheet: '試算表', database: '資料庫', dashboard: '儀表板', app: '應用程式' } as Record<string, string>,
+      kind: { database: '資料庫', dashboard: '儀表板', app: '應用程式' } as Record<string, string>,
       open: '打開',
       missing: '找不到這個節點，可能已刪除或你看不到',
       untitled: '（沒有名稱）',

@@ -3,11 +3,10 @@ import { nodeById } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, shownAddress } from '../format'
 import { marked } from '../slot'
-import { type Entry, plainBlock, rangesOf } from './changes'
+import { type Entry, plainBlock } from './changes'
 
 type Row = Change['rows'][number]['after']
 type TableDetail = Omit<Extract<NonNullable<Change['detail']>, { change: 'database' }>, 'change'>
-type SheetDetail = Extract<NonNullable<Change['detail']>, { change: 'sheet' }>
 
 /** The words of a block, and for something embedded, which page it is. */
 export const wordsOf = (row: Row): string | null => {
@@ -173,10 +172,6 @@ export function describe(c: Change, { page, byId, mark }: Reading = {}): string 
             opened: c.detail.opened?.map(shownAddress) ?? [],
           })
         : d.rows(c.rows.length)
-    case 'sheet.apply':
-    case 'sheet.edit_range':
-    case 'sheet.edit_structure':
-      return at + (c.detail?.change === 'sheet' ? describeSheet(c.detail) : d.rows(c.rows.length))
     default:
       if (c.detail?.change === 'database') return tableIn(c.detail, node?.title, within)
       if (c.detail?.change === 'database_tables') {
@@ -234,18 +229,4 @@ function describeFiles(c: Change): string {
     default:
       return d.rows(c.rows.length)
   }
-}
-
-/** Only old history has these: a sheet write's structure changes in words, and the A1 addresses of its cells. */
-function describeSheet({ structure, cells, cellCount }: SheetDetail): string {
-  const d = text.history.describe
-  // Formula references rewritten by a row insert are not news; name cells only for plain edits.
-  if (structure.length || !cells.length) return d.several(structure) || d.sheetOther
-  let left = 3
-  const places = rangesOf(cells).flatMap(({ tab, ranges }) => {
-    const said = ranges.slice(0, left)
-    left -= said.length
-    return said.length ? [d.sheetCells(tab, said, said.length === ranges.length)] : []
-  })
-  return d.several(places) + (cellCount > 1 ? d.sheetMany(cellCount) : '')
 }

@@ -1,10 +1,10 @@
 import { atLeast } from '../core/access'
 import type { ActorSnapshot, Via } from '../core/actor'
+import { isBuiltInTool } from '../core/built-in-tools'
 import { type Audience, type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
 import type { ChangeId, NodeId } from '../core/ids'
-import { formerSheet } from '../core/kinds'
-import { nodesTable, whyNoMore } from '../core/nodes'
+import { nodesTable } from '../core/nodes'
 import { rowDocTables } from '../core/row-docs'
 import { type Told, told } from '../core/saying'
 import { NodeIdSchema } from '../core/schema'
@@ -296,16 +296,13 @@ export function undo(
   ).map((r) => r.id)
   const seen = historyView(h).rows(ids)
   if (seen.length === 0) fail.notFound()
-  // What was done to a node of a kind that is no more, and to what was in it, is left as it is.
-  const former = new Map<string, string>()
-  for (const r of seen) {
-    const row =
-      r.tbl === nodesTable.name ? (parse<{ kind: string }>(r.after) ?? parse<{ kind: string }>(r.before)) : null
-    const why = whyNoMore(r.tbl.startsWith(formerSheet.tables) ? formerSheet.kind : (row?.kind ?? ''))
-    if (r.node_id !== null && why !== null) former.set(r.node_id, why)
-  }
-  const rows = seen.filter((r) => r.node_id === null || !former.has(r.node_id))
-  if (rows.length === 0) fail.notAllowed([...former.values()][0] ?? text.rules.builtInTool)
+  // What was done to the node of a terminal or a browser, from before they were built in, is left as it is.
+  const rows = seen.filter((r) => {
+    if (r.tbl !== nodesTable.name) return true
+    const row = parse<{ kind: string }>(r.after) ?? parse<{ kind: string }>(r.before)
+    return !isBuiltInTool(row?.kind ?? '')
+  })
+  if (rows.length === 0) fail.notAllowed(text.rules.builtInTool)
   const undone = ids.filter((id) => rows.some((r) => r.change_id === id))
   const shown = rowsFor(h, tables)
   // The title of a row's document is a cell of the row, written again from there (decision 81).

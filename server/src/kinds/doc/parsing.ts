@@ -16,7 +16,7 @@ export type Parsed = {
 }
 
 /**
- * BlockNote's blocks in Aina's terms: `![t](aina://sheet/x)` is an embed, not an image (15-1 section 3),
+ * BlockNote's blocks in Aina's terms: `![t](aina://database/x)` is an embed, not an image (15-1 section 3),
  * an item with only a break above what is under it is an empty one (serialize.ts),
  * a heading that cannot fold carries no `isToggleable` (the editor's schema has no such prop), and a
  * table has no header column, which Markdown cannot write (BlockNote finds one in a table of one row).
@@ -176,7 +176,7 @@ const words = (markdown: string): string[][] =>
     .replace(/( alt="([^"<>\n]*)")([^<>\n]*><figcaption>)(?=\2<\/figcaption>)/g, '$3')
     // A library picture's size may be written in another order, and an embed's title is the node's own.
     .replace(/(aina:\/\/file\/\w+\/\d+)\?[^)\s]*/g, '$1')
-    .replace(/!\[(?:\\.|[^\]\\\n])*\](?=\(aina:\/\/(?:sheet|database|dashboard|app)\/)/g, '![]')
+    .replace(/!\[(?:\\.|[^\]\\\n])*\](?=\(aina:\/\/(?:database|dashboard|app)\/)/g, '![]')
     // A link that says its own address is written with one of the two.
     .replace(/\[((?:\\.|[^\]\\\n])*)\]\(<?((?:\\.|[^\s<>()\\])*)>?\)/g, (m, label: string, href: string) =>
       label.replace(/\\(.)|[*_~]/g, '$1') === href.replace(/\\(.)/g, '$1').replace(/[*_~]/g, '') ? href : m,

@@ -49,49 +49,6 @@ export function plainBlock(row: Row): Plain | null {
   return { mark: mark === 'todo' && block.props?.checked ? 'done' : mark, text: short(wordsIn(block as Json)) }
 }
 
-const letters = (column: string) => [...column].reduce((n, c) => n * 26 + c.charCodeAt(0) - 64, 0)
-type Cell = { readonly name: string; readonly row: number; readonly column: number }
-const cellAt = (name: string): Cell | null => {
-  const [, column, row] = /^([A-Z]+)(\d+)$/.exec(name) ?? []
-  return column && row ? { name, row: Number(row), column: letters(column) } : null
-}
-
-/** `工作表1!A1` … as whole rectangles by sheet: a block of changed cells reads as one place, A1:B24. */
-export function rangesOf(cells: readonly string[]): { readonly tab: string; readonly ranges: readonly string[] }[] {
-  const tabs = new Map<string, Cell[]>()
-  for (const address of cells) {
-    const at = address.lastIndexOf('!')
-    const cell = cellAt(address.slice(at + 1))
-    if (!cell) continue
-    const tab = address.slice(0, Math.max(0, at))
-    tabs.set(tab, [...(tabs.get(tab) ?? []), cell])
-  }
-  return [...tabs].map(([tab, found]) => ({ tab, ranges: rectangles(found) }))
-}
-
-function rectangles(cells: readonly Cell[]): string[] {
-  const key = (row: number, column: number) => `${row}:${column}`
-  const left = new Map(cells.map((c) => [key(c.row, c.column), c]))
-  const out: string[] = []
-  for (const from of [...cells].sort((a, b) => a.row - b.row || a.column - b.column)) {
-    if (!left.has(key(from.row, from.column))) continue
-    let right = from.column
-    while (left.has(key(from.row, right + 1))) right++
-    // Only rows as wide as this one: a heading above a table is a place of its own.
-    const alike = (row: number) => {
-      if (left.has(key(row, from.column - 1)) || left.has(key(row, right + 1))) return false
-      for (let c = from.column; c <= right; c++) if (!left.has(key(row, c))) return false
-      return true
-    }
-    let bottom = from.row
-    while (alike(bottom + 1)) bottom++
-    const last = left.get(key(bottom, right))?.name ?? from.name
-    for (let r = from.row; r <= bottom; r++) for (let c = from.column; c <= right; c++) left.delete(key(r, c))
-    out.push(last === from.name ? from.name : `${from.name}:${last}`)
-  }
-  return out
-}
-
 /** One line of the history: a change, or several that were one thing to whoever did them. */
 export type Entry =
   | { readonly kind: 'one'; readonly change: Change }

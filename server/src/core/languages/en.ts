@@ -64,7 +64,6 @@ const words = {
     nodeHasChildren: 'This node still has other nodes under it and can’t be removed entirely',
     treeCorrupt: 'The tree is damaged (parent nodes form a loop). Roll back to an earlier restore point',
     builtInTool: 'Every project now has its terminal and browser, outside the tree, so this change can’t be undone',
-    noSpreadsheets: 'Aina no longer has spreadsheets, so changes to them can’t be undone',
     nodeNotDeleted: 'This node isn’t deleted, so there’s nothing to restore',
     parentDeleted: 'The place to put it in has been deleted',
     afterNotSibling: 'afterId has to be a node under the new parent, or null to put it first',
@@ -865,19 +864,6 @@ const words = {
       startupHead: ['Environment variable', 'What it is', 'Why it can’t be changed on screen'],
       none: 'Empty',
       startup: 'Set only before startup',
-    },
-  },
-  sheet: {
-    describe: {
-      insertRows: (tab: string, at: number, n: number) => `Inserted ${count(n, 'row')} at row ${at + 1} in “${tab}”`,
-      insertCols: (tab: string, at: string, n: number) => `Inserted ${count(n, 'column')} at column ${at} in “${tab}”`,
-      removeRows: (tab: string, at: number, n: number) =>
-        `Deleted ${count(n, 'row')} starting at row ${at + 1} in “${tab}”`,
-      removeCols: (tab: string, at: string, n: number) =>
-        `Deleted ${count(n, 'column')} starting at column ${at} in “${tab}”`,
-      move: (tab: string) => `Moved rows or columns in “${tab}”`,
-      addTab: (tab: string) => `Added tab “${tab}”`,
-      removeTab: (tab: string) => `Deleted tab “${tab}”`,
     },
   },
   database: {

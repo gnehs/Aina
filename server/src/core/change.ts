@@ -132,23 +132,13 @@ export type ChangeDetail =
     }
   /** A content change by an agent that also took this many nodes it could not see out of people's sight. */
   | { readonly change: 'hidden_along'; readonly nodes: number }
-  /**
-   * No longer written: a write to a spreadsheet, from when there were some. Its row and column changes in words,
-   * and the A1 addresses of the cells it changed. Kept so that history still reads.
-   */
-  | {
-      readonly change: 'sheet'
-      readonly structure: readonly Line[]
-      readonly cells: readonly string[]
-      readonly cellCount: number
-    }
-  /** A node made from a file of the library. `amount` counts its cells, rows or blocks. */
+  /** A node made from a file of the library. `amount` counts its rows or blocks. */
   | {
       readonly change: 'imported'
       readonly fileId: string
       readonly version: number
       readonly name: string
-      readonly kind: 'sheet' | 'database' | 'doc'
+      readonly kind: 'database' | 'doc'
       readonly amount: number
     }
   /** A write to one table of a database. */
@@ -265,7 +255,6 @@ export const detailAudience: { readonly [K in ChangeDetail['change']]: Audience 
   link_opened: 'people',
   link_closed: 'people',
   hidden_along: 'people',
-  sheet: 'everyone',
   imported: 'everyone',
   database: 'everyone',
   database_tables: 'everyone',

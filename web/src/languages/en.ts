@@ -526,8 +526,8 @@ export const text: WebWords = {
       /** Several of the lines below, for one change. */
       several: (said: readonly string[]) => said.map((s, i) => (i ? lower(s) : s)).join('; '),
       create: (title: string) => `Created “${title}”`,
-      imported: (name: string, amount: number, kind: NodeKind | 'sheet') =>
-        `Imported from “${name}” (${count(amount, kind === 'sheet' ? 'cell' : kind === 'database' ? 'row' : 'block')})`,
+      imported: (name: string, amount: number, kind: NodeKind) =>
+        `Imported from “${name}” (${count(amount, kind === 'database' ? 'row' : 'block')})`,
       rename: (from: string, to: string) => `Renamed “${from}” to “${to}”`,
       addDoc: (title: string) => `Added a document to the row “${title}”`,
       move: (title: string) => `Moved “${title}”`,
@@ -542,10 +542,6 @@ export const text: WebWords = {
       undo: (n: number) => `Undid ${count(n, 'change')}`,
       undoOf: (what: string) => `Undid “${what.replaceAll('“', '‘').replaceAll('”', '’')}”`,
       rows: (n: number) => `Changed ${count(n, 'place')}`,
-      sheetCells: (tab: string, ranges: readonly string[], all: boolean) =>
-        `Changed ${ranges.join(', ')}${all ? '' : ' and more'}${tab ? ` in “${tab}”` : ''}`,
-      sheetMany: (n: number) => `, ${count(n, 'cell')} in all`,
-      sheetOther: 'Changed formatting or settings',
       fileAdded: (name: string) => `Uploaded “${name}”`,
       filesAdded: (n: number, folder: string | null) =>
         `Uploaded ${count(n, 'file')}${folder ? ` to “${folder}”` : ''}`,
@@ -1620,10 +1616,7 @@ export const text: WebWords = {
       remove: 'Remove',
     },
     embed: {
-      kind: { sheet: 'Spreadsheet', database: 'Database', dashboard: 'Dashboard', app: 'App' } as Record<
-        string,
-        string
-      >,
+      kind: { database: 'Database', dashboard: 'Dashboard', app: 'App' } as Record<string, string>,
       open: 'Open',
       missing: 'Page not found. It may have been deleted, or you may not have access',
       untitled: '(unnamed)',
