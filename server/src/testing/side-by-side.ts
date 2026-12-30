@@ -9,7 +9,12 @@ import { allTests } from './before-release'
 
 /** With all tests on, other files run beside this one. */
 const all = !!process.env[allTests]
-const atOnce = Math.min(6, Math.max(1, Math.floor(availableParallelism() / (all ? 6 : 3))))
+/**
+ * On macOS every Chromium goes through WindowServer, which keeps to about one core however many there are. With
+ * three to a file and nine such files at once, pages waited longer for it than the tests wait for them.
+ */
+const most = all && process.platform === 'darwin' ? 1 : 6
+const atOnce = Math.min(most, Math.max(1, Math.floor(availableParallelism() / (all ? 6 : 3))))
 
 /** Bun counts the wait for a turn as well, so the time a test may take is counted here, from its turn on. */
 const waitingToo = 30 * 60_000
