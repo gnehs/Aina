@@ -12,10 +12,17 @@ export const starters: StarterWords = {
       overview: '旅のしおり',
       app: '{month} 北海道の旅',
       data: '旅行データ',
-      costs: '旅の費用',
       ideas: '空き時間の案',
     },
-    tables: { plan: '旅程', days: '各日', stays: '宿泊', passes: '周遊券', prep: '準備', places: 'スポット' },
+    tables: {
+      plan: '旅程',
+      days: '各日',
+      stays: '宿泊',
+      passes: '周遊券',
+      prep: '準備',
+      places: 'スポット',
+      costs: '旅の費用',
+    },
     columns: {
       plan: {
         name: '名前',
@@ -68,6 +75,7 @@ export const starters: StarterWords = {
       },
       prep: { task: 'やること', due: '期限', done: '完了', note: '説明' },
       places: { name: '名前', aliases: '別の書き方', lat: '緯度', lon: '経度', source: '位置の出所' },
+      costs: { item: '項目', yen: '円', note: 'メモ' },
     },
     kinds: { flight: '航空便', rail: 'JR', sight: '観光', food: '食事' },
     statuses: { booked: '予約済み', plan: '予定', open: '要確認' },
@@ -205,15 +213,9 @@ export const starters: StarterWords = {
       afternoon: '北海道大学か白い恋人パーク',
     },
     costs: {
-      widths: [220, 100, 110] as number[],
-      item: '項目',
-      yen: '円',
-      note: 'メモ',
       meals: '食事',
       tickets: '入場料とおこづかい',
       estimate: '見積もり',
-      total: '合計',
-      each: '1人あたり',
     },
     overview: (
       at,
@@ -225,8 +227,7 @@ export const starters: StarterWords = {
 ## このプロジェクトにあるもの
 
 - [${at.title}](${at.app})：今日の行き先、地図、きっぷ、宿泊、準備すること。開いて「公開」を押すと準備にチェックを付けられます。
-- [旅行データ](${at.data})：旅程、各日、宿泊、周遊券、準備、スポットの6つの表。APP はここを読むので、直すと画面も変わります。
-- [旅の費用](${at.costs})：宿泊、周遊券、食事を合計するスプレッドシート。航空券は含みません。
+- [旅行データ](${at.data})：旅程、各日、宿泊、周遊券、準備、スポット、旅の費用の7つの表。APP は最初の6つを読むので、直すと画面も変わります。「旅の費用」は1件ずつの支出で、宿泊、周遊券、食事、入場料の合計が表の下に出ます。航空券は含みません。
 - [空き時間の案](${at.ideas})：まだ決めていない午後にできること。
 
 ## 地図
@@ -746,11 +747,9 @@ Ainaのプロジェクト「${at.names.project}」のサンプルデータを、
         `「${trip}」の「準備」と「旅程」の表を見て、まだ終わっていないことや要確認のものを「旅のしおり」の最後にまとめてください。`,
     ],
     more: {
-      doc: '[ドキュメント]：計画やメモを書けます。AIエージェントは、データベースやスプレッドシートを埋め込めます。',
-      sheet: '[スプレッドシート]：時間割や費用の計算に。数式も使えます。',
+      doc: '[ドキュメント]：計画やメモを書けます。AIエージェントは、データベースを埋め込めます。',
       database: '[データベース]：1件ずつのデータを、表、カレンダー、タイムライン、ギャラリーで見られます。',
-      files:
-        '[ファイル]：写真や書類を置けます。Excel、CSV、Wordは、スプレッドシート、データベース、ドキュメントとして取り込めます。',
+      files: '[ファイル]：写真や書類を置けます。ExcelとCSVはデータベースに、Wordはドキュメントに取り込めます。',
       app: '[アプリ]：AIエージェントに小さなツールを作ってもらい、「公開」を押すと使えます。',
       browser:
         'ブラウザ：プロジェクトに「ブラウザ」を追加すると、AIエージェントのWeb操作を見守れます。重要な操作はあなたが承認します。',

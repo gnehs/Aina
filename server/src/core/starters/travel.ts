@@ -17,7 +17,6 @@ export const nodeIcons = {
   overview: 'notebook',
   app: 'map-point',
   data: 'checklist',
-  costs: 'calendar',
   ideas: 'notebook',
 } as const
 
@@ -273,6 +272,12 @@ export function travelPlan(today: string, words: StarterWords) {
     key in w.areas ? w.areas[key as keyof TravelWords['areas']] : w.places[key as PlaceKey]
   const note = (notes: Readonly<Record<string, string>>, key: string) => filled(notes[key] ?? '')
 
+  const cost = (item: string, yen: number, said: string): Cells => ({
+    [c.costs.item]: item,
+    [c.costs.yen]: yen,
+    ...(said ? { [c.costs.note]: said } : {}),
+  })
+
   const rows: Readonly<Record<keyof TravelWords['tables'], readonly Cells[]>> = {
     plan: stops.map((s, i) => {
       const [from, to, dep, arr] = s.ride ?? []
@@ -363,14 +368,14 @@ export function travelPlan(today: string, words: StarterWords) {
         [c.places.source]: w.madeUp,
       })),
     ],
+    costs: [
+      ...hotels.map((h) => cost(w.hotels[h.key].name, h.price, w.paid[h.paid])),
+      cost(w.pass.name, passPrice, ''),
+      cost(w.costs.meals, estimates.meals, w.costs.estimate),
+      cost(w.costs.tickets, estimates.tickets, w.costs.estimate),
+    ],
   }
 
-  const costs: readonly (readonly [item: string, yen: number, note: string])[] = [
-    ...hotels.map((h) => [w.hotels[h.key].name, h.price, w.paid[h.paid]] as const),
-    [w.pass.name, passPrice, ''],
-    [w.costs.meals, estimates.meals, w.costs.estimate],
-    [w.costs.tickets, estimates.tickets, w.costs.estimate],
-  ]
   return {
     first,
     days,
@@ -379,13 +384,12 @@ export function travelPlan(today: string, words: StarterWords) {
     openEvening: short(openDay),
     ideasDay: bare(openDay),
     rows,
-    costs,
   }
 }
 
 export type TravelPlan = ReturnType<typeof travelPlan>
 
-/** The six tables of the database, in the order they are made. */
+/** The seven tables of the database, in the order they are made. */
 export function tablesOf(w: TravelWords) {
   const c = w.columns
   const text = (name: string) => ({ name, type: 'text' })
@@ -457,28 +461,14 @@ export function tablesOf(w: TravelWords) {
       numeric(c.places.lon),
       text(c.places.source),
     ],
+    costs: [text(c.costs.item), numeric(c.costs.yen), text(c.costs.note)],
   }
 }
-
-/** The expenses as cells, the sums left to the sheet. */
-export function costGrid(plan: TravelPlan, w: TravelWords) {
-  const last = plan.costs.length + 1
-  const values: (string | number | null)[][] = [
-    [w.costs.item, w.costs.yen, w.costs.note],
-    ...plan.costs.map(([item, yen, note]) => [item, yen, note || null]),
-    [w.costs.total, `=SUM(B2:B${last})`, null],
-    [w.costs.each, `=ROUND(B${last + 1}/${travellers},0)`, null],
-  ]
-  return { values, widths: w.costs.widths }
-}
-
-export type CostGrid = ReturnType<typeof costGrid>
 
 type Paths = {
   readonly title: string
   readonly app: string
   readonly data: string
-  readonly costs: string
   readonly ideas: string
 }
 

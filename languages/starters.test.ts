@@ -1,22 +1,14 @@
 import { expect, test } from 'bun:test'
 import { inLanguage } from '../server/src/core/speaking'
 import { foodCover, foodDoc, foodGenerated, foodRows, foodTables } from '../server/src/core/starters/food'
-import {
-  appTitle,
-  costGrid,
-  ideasDoc,
-  overview,
-  tablesOf,
-  travelGenerated,
-  travelPlan,
-} from '../server/src/core/starters/travel'
+import { appTitle, ideasDoc, overview, tablesOf, travelGenerated, travelPlan } from '../server/src/core/starters/travel'
 import { welcomeDoc } from '../server/src/core/starters/welcome'
 import { starterWords } from '../server/src/core/starters/words'
 import { connectPrompt } from '../server/src/core/text'
 import { translations } from './modules'
 import { strange } from './words'
 
-const at = { app: '/a', data: '/d', costs: '/s' }
+const at = { app: '/a', data: '/d' }
 const trip = { ...at, name: 'Trip', project: '/p', overview: '/o' }
 
 test.each(translations)('nothing in the sample projects is left in another language than %s', (l) => {
@@ -27,7 +19,6 @@ test.each(translations)('nothing in the sample projects is left in another langu
   const made = {
     tables: tablesOf(words.travel),
     rows: plan.rows,
-    sheet: costGrid(plan, words.travel),
     overview: overview(plan, words.travel, { ...at, title: appTitle(plan, words.travel), ideas: '/i' }),
     ideas: ideasDoc(plan, words.travel),
     app: travelGenerated('db', 'ideas', words.travel, l),

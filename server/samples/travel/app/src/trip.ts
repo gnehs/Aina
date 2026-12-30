@@ -16,7 +16,7 @@ export type Stop = {
   name: string
   kind: string
   status: Status
-  /** 試算表的整點格，只是大約的時間。 */
+  /** 「時間」欄的整點，只是大約的時間。 */
   about: string
   /** 真正的發車、起飛時間。 */
   dep: string

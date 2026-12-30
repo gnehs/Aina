@@ -19,8 +19,16 @@ export const zhTW = {
   /** The sample trip to Hokkaido (travel.ts). `{…}` is filled in with a date of the trip, or by the APP. */
   travel: {
     name: '北海道旅遊',
-    pages: { overview: '行程總覽', app: '{month} 北海道', data: '旅行資料', costs: '旅費', ideas: '空檔提案' },
-    tables: { plan: '行程', days: '每天', stays: '住宿', passes: '周遊券', prep: '準備', places: '地點' },
+    pages: { overview: '行程總覽', app: '{month} 北海道', data: '旅行資料', ideas: '空檔提案' },
+    tables: {
+      plan: '行程',
+      days: '每天',
+      stays: '住宿',
+      passes: '周遊券',
+      prep: '準備',
+      places: '地點',
+      costs: '旅費',
+    },
     columns: {
       plan: {
         name: '名稱',
@@ -73,6 +81,7 @@ export const zhTW = {
       },
       prep: { task: '事項', due: '期限', done: '完成', note: '說明' },
       places: { name: '名稱', aliases: '對應文字', lat: '緯度', lon: '經度', source: '位置來源' },
+      costs: { item: '項目', yen: '日圓', note: '備註' },
     },
     kinds: { flight: '航班', rail: 'JR交通', sight: '行程', food: '餐飲' },
     statuses: { booked: '已訂位', plan: '計畫', open: '待確認' },
@@ -203,16 +212,9 @@ export const zhTW = {
     },
     prepNotes: { passport: '要超過六個月', sushi: '小樽，中午一點，兩位', afternoon: '北海道大學或白色戀人公園' },
     costs: {
-      /** How wide the three columns are, for what is written in them here. */
-      widths: [220, 110, 110] as number[],
-      item: '項目',
-      yen: '日圓',
-      note: '備註',
       meals: '餐費',
       tickets: '門票與零花',
       estimate: '估計',
-      total: '合計',
-      each: '每人',
     },
     /** The trip's own page: what it is, and the way to everything else in the project. */
     overview: (at: {
@@ -221,7 +223,6 @@ export const zhTW = {
       title: string
       app: string
       data: string
-      costs: string
       ideas: string
     }) => `這是一份範例行程：兩個人去北海道看薰衣草。飯店、座位、周遊券和價格都是虛構的，DM101、DM102 不是真的航班。隨便改，或叫你的 AI 夥伴改。
 
@@ -231,8 +232,7 @@ export const zhTW = {
 ## 這個專案裡有什麼
 
 - [${at.title}](${at.app})：今天要去哪、地圖、車票、住宿和要準備的事。打開後按「上線」才能勾選準備事項。
-- [旅行資料](${at.data})：行程、每天、住宿、周遊券、準備、地點六張表。APP 讀的就是這裡，改了畫面跟著變。
-- [旅費](${at.costs})：住宿、周遊券和餐費加總的試算表，不含機票。
+- [旅行資料](${at.data})：行程、每天、住宿、周遊券、準備、地點、旅費七張表。前六張是 APP 讀的，改了畫面跟著變；「旅費」一筆一個花費，住宿、周遊券、餐費和門票的總和在表格下方，不含機票。
 - [空檔提案](${at.ideas})：還沒決定的那個下午可以做什麼。
 
 ## 地圖
@@ -763,10 +763,9 @@ export const zhTW = {
     ],
     /** What is in square brackets becomes a link where there is something to open. */
     more: {
-      doc: '[文件]：寫計畫和筆記，AI 夥伴可以在裡面嵌入資料庫和試算表。',
-      sheet: '[試算表]：排時間表、算花費，支援公式。',
+      doc: '[文件]：寫計畫和筆記，AI 夥伴可以在裡面嵌入資料庫。',
       database: '[資料庫]：一筆一筆的資料，可以用表格、月曆、時間軸和圖庫看。',
-      files: '[檔案庫]：放照片和文件；Excel、CSV、Word 可以匯入成試算表、資料庫或文件。',
+      files: '[檔案庫]：放照片和文件；Excel、CSV 可以匯入成資料庫，Word 匯入成文件。',
       app: '[APP]：叫 AI 夥伴幫你寫小工具，你按「上線」後就能用。',
       browser: '瀏覽器：在專案裡新增「瀏覽器」，看著 AI 夥伴上網，重要的動作由你核准。',
       terminal: '終端機：在專案裡新增「終端機」，讓你和 AI 夥伴在隔開的環境跑指令。',

@@ -21,8 +21,6 @@ export type WelcomeFacts = {
     readonly name: string
     readonly project: string
     readonly overview: string
-    /** The spreadsheet of what it costs. */
-    readonly costs: string
     readonly data: string
     readonly app: string
   }
@@ -48,7 +46,6 @@ export function welcomeDoc(
   const name = trip?.name ?? words.travel.name
   const more = [
     linked(w.more.doc, trip?.overview),
-    linked(w.more.sheet, trip?.costs),
     linked(w.more.database, trip?.data),
     linked(w.more.files, here.files),
     linked(w.more.app, trip?.app),

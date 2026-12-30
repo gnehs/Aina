@@ -224,17 +224,24 @@ await step(page, '在北海道旅遊的首頁看到它改了什麼，撤銷那�
   assert((await dinners()) === 0, 'the dinner is gone again')
 })
 
-await step(page, '行程總覽、旅費、資料庫的表格和月曆', async () => {
+/** The expenses, a table of the trip's database, with their sum under it. */
+async function showCosts(p: Page) {
+  await p.getByRole('tab', { name: '旅費', exact: true }).click()
+  await p.locator('.db-summary', { hasText: '166,000' }).waitFor()
+}
+
+await step(page, '行程總覽、資料庫的旅費總和、表格和月曆', async () => {
   await goTo(page, '北海道旅遊', '行程總覽')
   await main.getByRole('heading', { name: '這個專案裡有什麼' }).waitFor()
   await looks(page)
   await shot(page, 'overview')
-  await main.getByRole('link', { name: '旅費' }).click()
-  await page.locator('.univer-render-canvas, canvas').first().waitFor()
-  await page.waitForTimeout(1500)
-  await shot(page, 'costs')
-  await goTo(page, '北海道旅遊', '旅行資料')
+  await main.getByRole('link', { name: '旅行資料' }).click()
   await main.getByRole('grid').first().waitFor()
+  await showCosts(page)
+  await looks(page)
+  await shot(page, 'costs')
+  await page.getByRole('tab', { name: '行程', exact: true }).click()
+  await main.getByRole('grid').first().getByText('提早到機場').waitFor()
   await shot(page, 'database-plan')
   await main.getByRole('button', { name: /^版面：/ }).click()
   await page.locator('.db-view-list').getByRole('button', { name: '月曆', exact: true }).click()
@@ -380,7 +387,6 @@ await step(page, '手機、深色：歡迎文件、行程和 APP', async () => {
   await shot(p, 'welcome-mobile-dark-end')
   for (const [node, name] of [
     ['行程總覽', 'overview-mobile-dark'],
-    ['旅費', 'costs-mobile-dark'],
     ['旅行資料', 'database-mobile-dark'],
   ] as const) {
     await goTo(page, '北海道旅遊', node)
@@ -388,6 +394,8 @@ await step(page, '手機、深色：歡迎文件、行程和 APP', async () => {
     await p.waitForTimeout(2000)
     await shot(p, name)
   }
+  await showCosts(p)
+  await shot(p, 'costs-mobile-dark')
   await phone.context.close()
   const small = await openApp(`${addDays(first, 2)}T10:00:00+09:00`, { mobile: true, dark: true })
   await small.app.getByRole('heading', { name: '旭川' }).waitFor()
@@ -398,10 +406,10 @@ await step(page, '手機、深色：歡迎文件、行程和 APP', async () => {
   await dark.page.goto(welcomeAt)
   await dark.page.getByRole('heading', { name: '1. 把 AI 夥伴接上來' }).waitFor()
   await shot(dark.page, 'welcome-dark')
-  await goTo(page, '北海道旅遊', '旅費')
+  await goTo(page, '北海道旅遊', '旅行資料')
   await dark.page.goto(page.url())
-  await dark.page.waitForTimeout(2000)
-  await shot(dark.page, 'sheet-dark')
+  await showCosts(dark.page)
+  await shot(dark.page, 'costs-dark')
   await dark.context.close()
 
   const light = await open(browser, { mobile: true, state: await ann.context.storageState() })

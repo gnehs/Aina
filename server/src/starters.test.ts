@@ -188,7 +188,6 @@ test.each(languages)(
       ['doc', pages.overview],
       ['app', appTitle],
       ['database', pages.data],
-      ['sheet', pages.costs],
       ['doc', pages.ideas],
     ])
 
@@ -206,29 +205,36 @@ test.each(languages)(
     const shown = plan.rows.flatMap((r) => (r.cells[columns.plan.map] as string | undefined) ?? [])
     expect(shown.filter((s) => !known.has(s) && s !== words.travel.taoyuan)).toEqual([])
 
-    const sheet = t.byTitle(pages.costs)
-    const read = await w.ok<{ values: unknown[][]; formulas?: (string | null)[][] }>(ann.session, 'sheet.read', {
+    // One row for each expense: every hotel and the pass cost what the database says they do, and the view adds them up.
+    const costs = await w.ok<Rows & { summaries: { value: number }[] }>(ann.session, 'database.query', {
       projectId,
-      nodeId: sheet,
-      range: 'A1:C20',
+      nodeId: data,
+      table: named.costs,
+      summaries: [{ column: columns.costs.yen, kind: 'sum' }],
     })
-    const label = read.values.findIndex((r) => r[0] === words.travel.costs.total)
-    const items = read.values.slice(1, label)
-    const sum = items.reduce((a, r) => a + (r[1] as number), 0)
-    expect(read.values[label]?.[1]).toBe(sum)
-    expect(read.formulas?.[label]?.[1]).toStartWith('=SUM(')
-    expect(read.values[label + 1]?.[1]).toBe(Math.round(sum / 2))
-    // Every hotel and the pass cost what the database says they do.
+    const items = costs.rows.map((r) => [r.cells[columns.costs.item], r.cells[columns.costs.yen]])
     const priced = [
       ...(await query(named.stays)).rows.map((r) => [r.cells[columns.stays.name], r.cells[columns.stays.price]]),
       ...(await query(named.passes)).rows.map((r) => [r.cells[columns.passes.name], r.cells[columns.passes.price]]),
     ]
-    expect(items.slice(0, priced.length).map((r) => r.slice(0, 2))).toEqual(priced)
+    expect(items).toEqual([...priced, [words.travel.costs.meals, 45_000], [words.travel.costs.tickets, 16_000]])
+    expect(costs.summaries[0]?.value).toBe(166_000)
+    const { tables } = await w.ok<{ tables: { id: string; name: string }[] }>(ann.session, 'database.table_names', {
+      projectId,
+      nodeId: data,
+    })
+    expect(tables.map((x) => x.name)).toEqual(Object.values(named))
+    const shownCosts = await w.ok<{
+      columns: { id: string; name: string }[]
+      views: { config: { summaries: Record<string, string> } }[]
+    }>(ann.session, 'database.rows', { projectId, nodeId: data, tableId: tables.at(-1)?.id })
+    const yen = shownCosts.columns.find((c) => c.name === columns.costs.yen)?.id ?? ''
+    expect(shownCosts.views[0]?.config.summaries).toEqual({ [yen]: 'sum' })
 
     const read_ = async (title: string) =>
       (await w.ok<{ markdown: string }>(ann.session, 'doc.read', { projectId, nodeId: t.byTitle(title) })).markdown
     const doc = await read_(pages.overview)
-    for (const title of [appTitle, pages.data, pages.costs, pages.ideas]) {
+    for (const title of [appTitle, pages.data, pages.ideas]) {
       expect(doc).toContain(`(/p/${projectId}/n/${t.byTitle(title)})`)
     }
     // The APP shows the part of the ideas under the heading with the free day.

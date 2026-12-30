@@ -237,9 +237,10 @@ async function takeIn(l: Language) {
     await main.getByRole('heading', { level: 2 }).first().waitFor()
     await page.waitForTimeout(500)
     const doc = await page.screenshot()
-    await goTo(travel.pages.costs)
-    await page.locator('canvas').first().waitFor()
-    await page.waitForTimeout(2000)
+    await goTo(travel.pages.data)
+    await page.getByRole('tab', { name: travel.tables.costs, exact: true }).click()
+    await main.locator('.db-summary').waitFor()
+    await page.waitForTimeout(500)
     const costs = await page.screenshot()
 
     await page.goto(`${BASE}/p/${projectId}`)

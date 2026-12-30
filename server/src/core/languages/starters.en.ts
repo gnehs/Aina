@@ -14,7 +14,6 @@ export const starters: StarterWords = {
       overview: 'Trip overview',
       app: '{month} Hokkaido',
       data: 'Trip data',
-      costs: 'Trip costs',
       ideas: 'Ideas for the free slot',
     },
     tables: {
@@ -24,6 +23,7 @@ export const starters: StarterWords = {
       passes: 'Rail pass',
       prep: 'To prepare',
       places: 'Places',
+      costs: 'Costs',
     },
     columns: {
       plan: {
@@ -77,6 +77,7 @@ export const starters: StarterWords = {
       },
       prep: { task: 'Task', due: 'Due', done: 'Done', note: 'Details' },
       places: { name: 'Name', aliases: 'Also written as', lat: 'Latitude', lon: 'Longitude', source: 'Position from' },
+      costs: { item: 'Item', yen: 'Yen', note: 'Notes' },
     },
     kinds: { flight: 'Flight', rail: 'JR train', sight: 'Activity', food: 'Meal' },
     statuses: { booked: 'Booked', plan: 'Planned', open: 'To confirm' },
@@ -221,15 +222,9 @@ export const starters: StarterWords = {
       afternoon: 'Hokkaido University or Shiroi Koibito Park',
     },
     costs: {
-      widths: [230, 100, 140] as number[],
-      item: 'Item',
-      yen: 'Yen',
-      note: 'Notes',
       meals: 'Meals',
       tickets: 'Tickets and spending money',
       estimate: 'Estimate',
-      total: 'Total',
-      each: 'Per person',
     },
     overview: (
       at,
@@ -241,8 +236,7 @@ export const starters: StarterWords = {
 ## What’s in this project
 
 - [${at.title}](${at.app}): where to go today, the map, tickets, hotels and what to prepare. Press “Publish” in it to tick off what’s prepared.
-- [Trip data](${at.data}): six tables for the itinerary, days, hotels, rail pass, preparation and places. The app reads them, so it changes with them.
-- [Trip costs](${at.costs}): a spreadsheet adding up hotels, the rail pass and meals. Flights are not included.
+- [Trip data](${at.data}): seven tables for the itinerary, days, hotels, rail pass, preparation, places and costs. The app reads the first six, so it changes with them. “Costs” lists one expense per row and adds up hotels, the rail pass, meals and tickets under the table. Flights are not included.
 - [Ideas for the free slot](${at.ideas}): what to do on the afternoon that is still open.
 
 ## The map
@@ -762,12 +756,11 @@ Map data © OpenStreetMap contributors (ODbL).
         `Look at the “To prepare” and “Itinerary” tables in “${trip}”. What isn’t done or confirmed yet? List it at the end of “Trip overview”.`,
     ],
     more: {
-      doc: '[Documents]: write plans and notes. Agents can embed databases and spreadsheets in them.',
-      sheet: '[Spreadsheets]: lay out schedules and add up costs, with formulas.',
+      doc: '[Documents]: write plans and notes. Agents can embed databases in them.',
       database:
         '[Databases]: keep records that share the same fields, and view them as a table, calendar, timeline or gallery.',
       files:
-        '[Files]: keep photos and files here. Excel, CSV and Word files can be imported as spreadsheets, databases or documents.',
+        '[Files]: keep photos and files here. Excel and CSV files can be imported as databases, and Word files as documents.',
       app: '[Apps]: ask your agent to write a small tool for you. Press “Publish” and it’s ready to use.',
       browser:
         'Browser: add a browser to a project to watch your agent use the web. You approve the actions that matter.',
