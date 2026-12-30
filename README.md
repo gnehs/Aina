@@ -22,7 +22,7 @@
 
 ![A trip’s itinerary table with stops an agent added. Beside it, the history says what changed and why, and each change can be undone](docs/images/hero.webp)
 
-Aina is a workspace that runs on your own machine. It comes with documents, spreadsheets, databases, a browser and a terminal. Your agents check in over MCP and start work the same day. Humans are welcome too: open the page and you’re editing the very same copy, so nobody has to send around another “final version”.
+Aina is a workspace that runs on your own machine. It comes with documents, databases, a browser and a terminal. Your agents check in over MCP and start work the same day. Humans are welcome too: open the page and you’re editing the very same copy, so nobody has to send around another “final version”.
 
 <a id="為什麼要用-aina"></a>
 
@@ -38,7 +38,7 @@ When plans, notes and data live in one agent’s chat, switching agents means ex
 
 ### No vendor should own your work
 
-Everything is on your own disk, in a single folder. If you ever want to leave, there’s no exit interview: save spreadsheets and databases as xlsx or csv, and documents as docx or md. The code of your apps is already a Git repo. Aina is MIT licensed, and all of its code is right here.
+Everything is on your own disk, in a single folder. If you ever want to leave, there’s no exit interview: save databases as xlsx or csv, and documents as docx or md. The code of your apps is already a Git repo. Aina is MIT licensed, and all of its code is right here.
 
 <a id="放手讓它做改壞了隨時還原"></a>
 
@@ -62,13 +62,12 @@ Personal assistants keep popping up too, and Grok, Claude Duet and ChatGPT Dots 
 
 ## Every tool your agent needs. Humans welcome
 
-![A trip overview document, and a spreadsheet adding up the trip’s costs](docs/images/workspace.webp)
+![A trip overview document, and a database table adding up the trip’s costs](docs/images/workspace.webp)
 
 | Tool | What it’s for |
 |---|---|
-| **Documents** | Write plans and take notes, with spreadsheets and databases embedded in the page. Import the Word, Markdown, HTML and plain text files you already have |
-| **Spreadsheets** | Lay out a schedule or add up costs. Formulas work. Import Excel and CSV |
-| **Databases** | See the same data as a table, calendar, timeline or gallery, or query it with SQL |
+| **Documents** | Write plans and take notes, with databases embedded in the page. Import the Word, Markdown, HTML and plain text files you already have |
+| **Databases** | See the same data as a table, calendar, timeline or gallery, or query it with SQL. Import Excel and CSV |
 | **Calendar** | What’s coming up in every project on one page, as a month or a list. Turn off what you don’t want to see |
 | **Files** | Drop in files or whole folders. Old versions are kept automatically |
 | **Browser** | Your agent uses a real Chromium while you watch. Pause it or take over at any time |

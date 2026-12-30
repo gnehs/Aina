@@ -559,7 +559,7 @@ Aina 本身不提供 HTTPS。只用 HTTP 连接时，内容、登录链接和登
 
 passkey 需要 HTTPS（`localhost` 例外），所以用 HTTP 连接时登录页只提供账号密码。密码在 HTTP 下同样以明文经过网络，这是 HTTP 本身的限制，不是密码登录造成的。
 
-HTTP 下浏览器也不让网页读剪贴板，所以在电子表格和浏览器的右键菜单按“粘贴”，可能贴不到别的程序复制的内容。请改用 Ctrl+V 或 ⌘V，复制不受影响。AI 伙伴写的 APP 也用不到剪贴板和 `crypto.randomUUID` 这类只给 HTTPS 的功能。
+HTTP 下浏览器也不让网页读剪贴板，所以在浏览器的右键菜单按“粘贴”，可能贴不到别的程序复制的内容。请改用 Ctrl+V 或 ⌘V，复制不受影响。AI 伙伴写的 APP 也用不到剪贴板和 `crypto.randomUUID` 这类只给 HTTPS 的功能。
 
 账号菜单的“安装 Aina…”可以把 Aina 加到主屏幕，有自己的窗口。iPhone 和 iPad 用 HTTP 也可以；Android 用 HTTP 只能加成快捷方式，电脑上的 Chrome 和 Edge 用 HTTP 不会提供安装。
 

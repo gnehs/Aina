@@ -2,7 +2,7 @@
 
 > **這不是目前的開發範圍。** 現在要做的在 `AINA-第一版.md`，兩份不同時以第一版為準。
 
-> **有修訂。** `docs/decisions/` 裡的決定優先於這份文件。`01-design-gaps.md` 改了第 3、10、11、13 節的目錄配置、runner 對外連線、密鑰、備份和 app 身分。`03-design-corrections.md` 改了版本檢查的單位、叫醒 Agent 的做法，並取消第 4 節的文件解析與 OCR。`05-password-login.md` 加回帳號密碼登入。`15-8-restore-point-storage.md` 把還原點從 `VACUUM INTO` 完整複製改成依頁切塊去重。
+> **有修訂。** `docs/decisions/` 裡的決定優先於這份文件。`01-design-gaps.md` 改了第 3、10、11、13 節的目錄配置、runner 對外連線、密鑰、備份和 app 身分。`03-design-corrections.md` 改了版本檢查的單位、叫醒 Agent 的做法，並取消第 4 節的文件解析與 OCR。`05-password-login.md` 加回帳號密碼登入。`15-8-restore-point-storage.md` 把還原點從 `VACUUM INTO` 完整複製改成依頁切塊去重。`86-no-spreadsheet.md` 拿掉試算表：下面各節提到的試算表都不做，Excel 和 CSV 匯入成資料庫。
 
 > **Aina Is Not an Agent**
 > 版本：2026-12-21 第 14 版　讀者：負責實作的 Claude Code
@@ -163,6 +163,8 @@ data/
 - 只支援 Markdown 表達得了的區塊。嵌入使用一行固定語法。
 
 **試算表**：自由排版的格子，像 Excel 和 Google 試算表
+
+> 已經拿掉，見 `docs/decisions/86-no-spreadsheet.md`。這一段和下面的「兩者互通」只是紀錄。
 
 適合人自己排的東西，例如橫軸是日期、縱軸是時間的旅行行程表。
 

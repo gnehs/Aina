@@ -1,4 +1,4 @@
-# 內容種類的契約：文件、試算表、資料庫、檔案庫
+# 內容種類的契約：文件、資料庫、檔案庫
 
 這一輪只有樹（`server/src/tree/`）是完整實作。這份是之後四個子代理的起點：資料表怎麼宣告、動作的對外簽名、一定要有的測試。底座的介面以 `server/src/` 的程式為準，這裡寫的簽名和程式不同時，先看 `rationale.md` 的 Implementation reconciliation。
 
@@ -16,7 +16,7 @@ kinds/<name>/
 
 接上底座要改這些地方：
 
-1. `server/src/core/kinds.ts` 的 `nodeKinds`：在樹上的 kind 加名字。doc、sheet、database 已經在裡面。檔案庫不在樹上，不加。
+1. `server/src/core/kinds.ts` 的 `nodeKinds`：在樹上的 kind 加名字。doc、database、app 已經在裡面。檔案庫不在樹上，不加。
 2. `server/src/registry.ts` 的 `trackedTables`：每張表加 `eraseTable(table)`。撤銷靠它找表，`tables.test.ts` 靠它比對 migration 建出來的欄位。
 3. `server/src/registry.ts` 的 `actions`：每個動作加一行。`registry.test.ts` 會掃 `kinds/**/actions.ts`，漏加會失敗。加進去之後，每個動作自動跑契約測試：範例要通過 schema、HTTP 和 MCP 各跑一次、沒權限和不存在的回應位元組相同。
 4. `server/src/registry.ts` 的 `registerKindHistories`：這種內容怎麼從還原點看和還原（決定 35）。能還原的把名字加進 `core/kinds.ts` 的 `restorableKinds`，在這裡列出內容所在的每張受追蹤表（`nodeTable(...)`，表要有 `node_id`）和畫面讀取用的 `read` 動作；不能的寫 `null`。沒寫會編譯不過，少列一張表 `restore-node.test.ts` 會失敗。畫面讀內容一律經過 `web/src/state/past.ts` 的 `readScreen`，還原點的預覽才讀得到。
@@ -43,7 +43,7 @@ kinds/<name>/
 - 不能 import 別的 kind。
 - 介面文字放 `server/src/core/text.ts`。
 - 資料一定要成立的條件寫在 `defineTable` 的 `rules`，不要只在動作裡檢查。撤銷把舊值寫回去時不經過你的動作，只經過 committer，所以只寫在動作裡的規則會被撤銷繞過（樹的「不能有環」就是這樣出過事）。規則宣告在「哪張表的改變會破壞它」那張表上，寫法見 `usage.md` 的「表的規則」和 `server/src/core/nodes.ts`。
-- 一列的意思要靠別的列才成立時（公式靠它引用的列的順序），撤銷可能放回一個過期的值。規則從 `undoes` 知道這次撤銷退回到哪個版本，用 `read.listSince` 問那之後還有誰改過相關的列。照 `kinds/sheet/tables.ts` 的 `undoneFormulaStillPoints` 抄。
+- 一列的意思要靠別的列才成立時（資料列靠它的那份文件），撤銷可能弄丟後來寫的東西。規則從 `undoes` 知道這次撤銷退回到哪個版本，用 `read.listSince` 問那之後還有誰改過相關的列。照 `kinds/database/tables.ts` 的 `keepsWhatWasWritten` 抄。
 - 刪除就用 `tx.del`。committer 留下刪除時的版本，用刪除前的 `basis` 寫回同一個主鍵會被退回；倒回時清空，因為 `floor` 已經涵蓋。
 - 寫入動作的輸入 schema 一定要有 `basis: BasisSchema`，沒有會編譯不過，契約測試也會擋。
 
@@ -80,36 +80,6 @@ CREATE TABLE _aina_doc_blocks (
 收 Markdown 的動作在 `prepare` 用子程序解析，上限在 `limits.ts`（`rationale.md` 第 131 條）。嵌入的標題在讀取時依讀的人填（第 130 條）。
 
 測試在 `kinds/doc/doc.test.ts`（行為）、`agent-edit.test.ts`（原樣寫回）、`embeds.test.ts`、`markdown-worker.test.ts`和 `kinds/doc/markdown.test.ts`（15-1 實驗搬過來的往返案例）。前端的同步規則在 `web/src/ui/kinds/doc/sync.test.ts` 和 `session.test.ts`。瀏覽器情境是 `web/scripts/verify-doc.ts`。
-
-## 試算表 `sheet`
-
-格子綁穩定的列欄編號，位置由列欄配置算出。和 Univer、xlsx 的位置轉換以及公式改寫等 `15-6`。實作在 `server/src/kinds/sheet/`，表的定義見 `migrations/0001_sheet.sql`：
-
-| 表 | 主鍵 | 內容 |
-|---|---|---|
-| `_aina_sheet_tabs` | node, tab | 名稱、`pos`、分頁設定（凍結、分頁顏色、格線、預設列高欄寬……，捲動和縮放不存） |
-| `_aina_sheet_layout` | node, tab, axis | 列或欄的穩定編號，依顯示順序，以 `[[起點, 個數], …]` 的區段存；`next` 是下一個新編號 |
-| `_aina_sheet_cells` | node, tab, row_id, col_id | Univer 的 `ICellData`，樣式內嵌，公式格不含算出的值 |
-| `_aina_sheet_merges` | node, tab, 左上的 row_id, col_id | 右下的 row_id、col_id |
-| `_aina_sheet_dims` | node, tab, axis, id | 列高、欄寬、隱藏 |
-| `_aina_sheet_notes` | node, tab, row_id, col_id | 備註 |
-| `_aina_sheet_validations` | node, tab, rule_id | 資料驗證規則，範圍存成編號區段 |
-| `_aina_sheet_calc`、`_aina_sheet_calc_state` | | 衍生表：公式算出的值和它對應的版本（rationale 第 94、100 條） |
-
-| 動作 | MCP 工具 | 角色 | 說明 |
-|---|---|---|---|
-| `sheet.load` | 無 | view | 網頁載入整張表（Univer 的 `IWorkbookData`），回傳 `basis` 和 `version` |
-| `sheet.version` | 無 | view | 這個節點最後被改的版本，網頁每兩秒輪詢 |
-| `sheet.apply` | 無 | use | 網頁送一批 Univer mutation 和它們的回讀（rationale 第 99 條）。一批是一個交易、一筆修改。`own` 和 `screen` 讓畫面的下一筆不被自己退回、重送不會寫兩次（第 122 條） |
-| `sheet.read` | `read_sheet` | view | 不給 `range` 列出分頁；給 A1 範圍回傳值、公式、合併、備註、底色、驗證、列欄標題和 `basis`；公式算不出來時多一個 `calculation`（rationale 第 117 條） |
-| `sheet.edit_range` | `edit_sheet` | use | `{ range: 'B3:D4', values, basis }`，`=` 開頭是公式；寫入後伺服器重算公式 |
-| `sheet.edit_structure` | `edit_sheet_structure` | use | `{ op: 'insert' \| 'delete', at: '5' 或 'C', count }` |
-
-位置一律經過 layout 列換成編號，並對 layout 列 `tx.depend`，所以別人插入或刪除列欄後，照舊位置寫入會衝突。刪除列欄時，Univer 不會送出格子的刪除，`apply.ts` 自己 `tx.del` 那些編號上的格子、備註和列欄設定。
-
-`15-9` 的 `undoGuard`（撤銷插入後，消失的列欄編號上還有別人寫的格子）寫成配置表的規則 `noStrandedContent`：配置列改變時，找出不在新配置裡的編號上的格子、備註和合併，有就回傳訊息。撤銷會把它變成 `undo_conflict` 的一項，不需要在撤銷裡另外處理。
-
-必須有的測試：兩人改同一張表的不同格不會互相退回；人插入一列後，Agent 用舊位置寫入被退回；插入一列後別人在新列寫字，撤銷插入被列為衝突；刪除一列後用刪除前的 `basis` 寫那一列的格子被退回。
 
 ## 資料庫 `database`
 

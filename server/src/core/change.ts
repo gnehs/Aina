@@ -133,8 +133,8 @@ export type ChangeDetail =
   /** A content change by an agent that also took this many nodes it could not see out of people's sight. */
   | { readonly change: 'hidden_along'; readonly nodes: number }
   /**
-   * A sheet write: its row and column changes in words, and the A1 addresses of the cells it changed
-   * (the rows' stable ids cannot tell a reader where they were). All of it is about the one sheet.
+   * No longer written: a write to a spreadsheet, from when there were some. Its row and column changes in words,
+   * and the A1 addresses of the cells it changed. Kept so that history still reads.
    */
   | {
       readonly change: 'sheet'

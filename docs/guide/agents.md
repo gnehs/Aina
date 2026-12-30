@@ -63,7 +63,7 @@ When an agent connects, the description of every tool goes into its context. For
 |---|---|
 | `core` | Projects, nodes, search, history and skills. Always included |
 | `docs` | Documents, exporting and uploading images |
-| `data` | Databases, spreadsheets, importing, exporting and uploading files to import |
+| `data` | Databases, importing, exporting and uploading files to import |
 | `files` | Files, importing and exporting |
 | `app` | Building apps: `get_app`, the terminal and the browser. Add `data` to read and write databases |
 | `terminal` | The terminal |

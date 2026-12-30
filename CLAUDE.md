@@ -64,7 +64,7 @@ server/src/
   actions/     defineAction 和 invoke
   account/ tree/ projects/ history/ timemachine/ search/   動作
   kinds/       內容種類，一種一個資料夾
-  imports/     把檔案庫的檔案變成試算表、資料庫或文件。別人的檔案只在 imports/child.ts 的子程序裡打開
+  imports/     把檔案庫的檔案變成資料庫或文件。別人的檔案只在 imports/child.ts 的子程序裡打開
   exports/     把節點存成 xlsx、csv、docx、md，在 exports/child.ts 的子程序裡產生
   about/       「關於」頁的動作 `about.read`。版本和 commit 怎麼讀在 actions/about.ts，見 docs/decisions/75-about.md
   automation/  排程、webhook 和密鑰的動作。怎麼跑、怎麼往外送在 actions/automation.ts、secrets.ts 和 outbound.ts，見 docs/decisions/21-automation.md

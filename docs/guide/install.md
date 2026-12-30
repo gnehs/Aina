@@ -603,7 +603,7 @@ Aina itself doesn’t provide HTTPS. If you connect over HTTP only, contents, si
 
 Passkeys need HTTPS (except on `localhost`), so over HTTP the sign-in page offers only a username and password. The password also travels unencrypted over HTTP. That’s a limit of HTTP itself, not of signing in with a password.
 
-Over HTTP, browsers don’t let pages read the clipboard either. “Paste” in the context menu of a spreadsheet or the browser may not paste what you copied in another program. Use Ctrl+V or ⌘V instead. Copying isn’t affected. Apps that agents write also can’t use the clipboard or other features that exist only over HTTPS, such as `crypto.randomUUID`.
+Over HTTP, browsers don’t let pages read the clipboard either. “Paste” in the browser’s context menu may not paste what you copied in another program. Use Ctrl+V or ⌘V instead. Copying isn’t affected. Apps that agents write also can’t use the clipboard or other features that exist only over HTTPS, such as `crypto.randomUUID`.
 
 “Install Aina…” in the account menu adds Aina to your home screen, with a window of its own. On iPhone and iPad this works over HTTP too. On Android, HTTP only gives you a shortcut, and Chrome and Edge on a computer don’t offer to install it over HTTP.
 

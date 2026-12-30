@@ -1,6 +1,6 @@
 # Aina 後端底座：用法
 
-給在底座上加功能的人看。設計的理由在 `rationale.md`，資料表在 `schema.sql`，模組和分層在 `module-map.md`，文件、試算表、資料庫、檔案庫的起點在 `kinds-contract.md`。程式在 `server/src/`，和這份不同時以程式和 `rationale.md` 的 Implementation reconciliation 為準。
+給在底座上加功能的人看。設計的理由在 `rationale.md`，資料表在 `schema.sql`，模組和分層在 `module-map.md`，文件、資料庫、檔案庫的起點在 `kinds-contract.md`。程式在 `server/src/`，和這份不同時以程式和 `rationale.md` 的 Implementation reconciliation 為準。
 
 ## 一句話
 
@@ -22,7 +22,7 @@ MCP   ─┼→ invoke(def, session, raw) ───┤
 - `Handle`：`Gate.open` 的產物。拿到它代表授權已經判斷過，裡面帶著角色和可見範圍。沒有其他匯出的方式能拿到專案連線。
 - `Rev`：專案時鐘的值。每次寫入交易取一個新值，蓋在每個寫到的列的 `_rev`。讀取回傳 `basis`，就是讀到時的時鐘值。
 - `floor`：倒回時設定的下限。列的有效版本是 `max(_rev, floor)`。
-- 受追蹤的表：用 `defineTable` 宣告的表。文件的區塊、試算表的格子、節點的標題和位置，各是一列，各有 `_rev`。
+- 受追蹤的表：用 `defineTable` 宣告的表。文件的區塊、資料庫的列、節點的標題和位置，各是一列，各有 `_rev`。
 
 ## 衝突規則
 
@@ -31,7 +31,7 @@ MCP   ─┼→ invoke(def, session, raw) ───┤
 - 兩個人改不同的列，互不影響。
 - 改同一列的後者被退回，拿到現在的內容。
 - 倒回後 `floor` 大於任何倒回前讀到的 `basis`，舊版本寫入一定被退回。
-- 定位函式（試算表的 `addressRange`、文件的 `findSpan`、樹的祖先鏈）自動登記依賴，動作作者不用記得。
+- 定位函式（文件的 `findSpan`、樹的祖先鏈）自動登記依賴，動作作者不用記得。
 - 被刪除的列留著刪除時的版本（`_aina_tombstones`）。用刪除前讀到的 `basis` 寫回同一個主鍵，會和改一列一樣被退回。
 - `basis` 比專案目前的時鐘還新是錯的輸入，回 `invalid`，不會被當成「永遠不衝突」。
 - 寫到或依賴的列只要有一列屬於呼叫者看不到的節點，整次回 `not_found`。這個檢查在衝突檢查之前，所以 `conflict` 的內容一定是呼叫者看得到的列。
@@ -52,7 +52,7 @@ export const nodesTable = defineTable({ …, rules: [parentExists, noCycle, noOr
 
 一列的內容會寫著別的節點或檔案的編號時，`shown` 寫成 `(row, to) => row`，把這個讀者看不到的拿掉。衝突、撤銷衝突和修改紀錄回傳整列之前都會經過它（rationale 248），範例是 `server/src/kinds/database/tables.ts`。
 
-規則要宣告在「哪張表的改變會破壞它」那張表上。刪掉父節點會讓子節點失去父節點，所以「不能留下孤兒」寫在節點被刪除時（`after` 是 `null`）。試算表的「格子的列欄編號必須在配置裡」同理，寫在配置列的規則：配置寫回後消失的編號上還有格子，就不成立。
+規則要宣告在「哪張表的改變會破壞它」那張表上。刪掉父節點會讓子節點失去父節點，所以「不能留下孤兒」寫在節點被刪除時（`after` 是 `null`）。資料庫的「格子的值要符合欄位的型態」同理，欄位那張表也要寫：改了型態後還有放不進去的值，就不成立。
 
 撤銷時，沒人動過的列因為規則退回，會變成 `undo_conflict` 的一項，帶 `rule` 說明原因，使用者可以選 `keep`。選 `revert` 硬要還原仍然退回 `not_allowed`。
 
@@ -361,13 +361,12 @@ git clone http://agent:<token>@localhost:3000/git/<專案>.git   # 帳號隨意�
 
 ### 內容種類常用的幾個擴充
 
-- **要先非同步算好才寫的動作**：寫入動作加 `prepare(view, input, ctx)`（可以 `await`，在交易外；`ctx` 有 `principal`、`handle` 和 `services.files`、`exports`、`apps`），回傳值是 `run(tx, input, prepared)` 的第三個參數。試算表的 `edit_sheet` 用它跑伺服器上的 Univer 和重算公式。準備時讀到的東西在交易前被別人改了，衝突檢查照常退回。
+- **要先非同步算好才寫的動作**：寫入動作加 `prepare(view, input, ctx)`（可以 `await`，在交易外；`ctx` 有 `principal`、`handle` 和 `services.files`、`exports`、`apps`），回傳值是 `run(tx, input, prepared)` 的第三個參數。文件的 `edit_doc` 用它在子程序裡解析 Markdown。準備時讀到的東西在交易前被別人改了，衝突檢查照常退回。
 - **替專案存東西在 `data.db` 外面**：刪除專案時要跟著走（決定 36）。`aina.db` 的表在自己的 `store/*.ts` 匯出 `ProjectRows`，加進 `store/belongings.ts` 的 `projectRows`；漏掉時 `belongings.test.ts` 會失敗，`projects/delete.test.ts` 的 `full()` 也要替它放一列。`dataPaths` 多一個位置時，`places` 沒寫會編譯不過。記憶體裡或別的程式裡還拿著專案的東西時，寫一個 `forget(專案)`，填進 `app.ts` 的 `keepers`；新的服務沒填會編譯不過。別的程式（終端機、瀏覽器）會寫的位置，在 `places` 標 `by`，由它的 `forget` 刪，aina 不走進去。
 - **會清掉很多內容的寫入**：寫入動作加 `restorePointBefore(view, input)`，回傳 `true` 時先建一個自動還原點再寫。寫入被退回或什麼都沒改時，那個點會拿掉。資料庫帶 `discard: true` 刪除欄位、改型態或換選項時用它。
-- **算出來的值**（公式結果、縮圖之類）：`defineTable({ derived: true, … })`。沒有版本、不記紀錄、不撤銷，寫入仍受可見範圍檢查。內容撤銷後由種類自己重算。
 - **讀上傳的檔案**：平台動作和 `prepare` 用 `ctx.services.files.read(handle, { fileId, version? }, { maxBytes })`，拿到路徑和 `stream()`。版本的內容不會變，所以可以慢慢讀。檔案怎麼上傳和下載見 `kinds-contract.md` 的「檔案庫」。
 - **新節點的初始內容**：`registerNodeInit(kind, (tx, nodeId) => …)`，在 `registry.ts` 註冊，`tree.create_node` 在同一個交易裡呼叫。
-- **紀錄要寫給人看的說明**：`tx.detail({ change: '<種類>', … })`，`history.list_changes` 回傳在 `detail`（太長時摘要裡沒有，帶 `changeId` 查才有，[決定 62](../../decisions/62-agent-feedback.md)）。種類先加進 `core/change.ts` 的 `ChangeDetail`，並在 `detailAudience` 寫誰讀得到：只談這個節點內容的（試算表的 `sheet`：改了哪些格、插入或刪除哪些列欄）給 `everyone`，看得到這筆修改的 Agent 就讀得到；會帶出別的節點或成員的給 `people`。只有「開發」以上才該知道的給 `developers`（Agent 也算）或 `developing_people`（不含 Agent，例如誰暫停了它、它連得到哪些網站）。
+- **紀錄要寫給人看的說明**：`tx.detail({ change: '<種類>', … })`，`history.list_changes` 回傳在 `detail`（太長時摘要裡沒有，帶 `changeId` 查才有，[決定 62](../../decisions/62-agent-feedback.md)）。種類先加進 `core/change.ts` 的 `ChangeDetail`，並在 `detailAudience` 寫誰讀得到：只談這個節點內容的（資料庫的 `database`：改了哪些欄位、列和格子）給 `everyone`，看得到這筆修改的 Agent 就讀得到；會帶出別的節點或成員的給 `people`。只有「開發」以上才該知道的給 `developers`（Agent 也算）或 `developing_people`（不含 Agent，例如誰暫停了它、它連得到哪些網站）。
 - **編輯器問「變了沒」**：`view.changedAt(nodeId)` 回這個節點最後被改的版本（含倒回）。
 - **樹變了沒**：`view.treeChangedAt()` 回樹最後被改的版本，只給看得到全部節點的人；其他讀者拿到的是 `basis()`。網頁每 2 秒用 `projects.versions` 問一次。
 

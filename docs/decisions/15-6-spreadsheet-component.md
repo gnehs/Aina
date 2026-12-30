@@ -1,5 +1,7 @@
 # 15-6 試算表元件：Univer 開源版、公式引擎與 xlsx 套件
 
+> 由[決定 86](86-no-spreadsheet.md)取代：試算表和 Univer 都拿掉了。讀寫 xlsx 還是用 ExcelJS。下面只是紀錄。
+
 日期：2026-12-21
 
 ## 決定

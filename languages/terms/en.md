@@ -8,8 +8,8 @@ One Chinese term, one English term, everywhere: web, server, `ui`, skills and do
 |---|---|---|
 | 專案 | project | |
 | 頁面 / 節點 | page / node | People read “page”, agents read “node” |
-| 文件、試算表、資料庫 | document, spreadsheet, database | |
-| 工作表 | tab | Never “sheet” |
+| 文件、資料庫 | document, database | |
+| 工作表 | tab | Of an Excel file. Never “sheet” |
 | 資料表、列、欄（欄位）、格 | table, row, column, cell | |
 | 版面 | view | Table, Calendar, Timeline, Gallery |
 | 文字、數字、日期、勾選、單選、多選、網址、檔案、關聯 | Text, Number, Date, Checkbox, Select, Multi-select, URL, File, Relation | Lowercase inside a sentence |

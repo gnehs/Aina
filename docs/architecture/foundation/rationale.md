@@ -223,6 +223,8 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
 
 **試算表（sheet）**
 
+> 試算表已經拿掉（決定 86）。這一段和其他條裡關於試算表、衍生表和公式的部分只是紀錄。第 95 到 98 條講的 `changedAt`、`tx.detail`、`prepare` 和 `registerNodeInit` 照舊。
+
 94. **衍生表（試算表的公式結果）。** `defineTable({ derived: true })` 宣告不做版本的表：沒有 `_rev`、不記紀錄、不撤銷、不能 `depend`、不能有 `rules` 或搜尋欄位。寫入仍在同一個交易裡，可見範圍照樣檢查（寫到看不到的節點回 `not_found`）。試算表把公式算出的值放在這裡，因為它是內容的函數，撤銷內容後重算即可；放進受追蹤的表會讓每次重算都變成一筆修改，也讓撤銷和重算互相衝突。`tables.test.ts` 也比對衍生表的欄位和 migration。
 95. **每個節點最後被改的時鐘值。** committer 在同一個交易裡維護 `_aina_node_revs(node_id, rev)`，`ReadView.changedAt(node)` 回 `max(rev, floor)`。用途是讓編輯器只問「這個節點變了沒」：試算表每兩秒輪詢一次，比讀整張表便宜。倒回時表跟著 data.db 回去，`floor` 讓讀到的值仍然往前走，所以倒回之後開著的頁面會發現並重新載入。不參與衝突檢查。
 96. **紀錄附帶說明。** `tx.detail(value)` 讓動作在寫入當下替這筆修改留一段 JSON（存在既有的 `detail` 欄），列表原樣回傳。試算表用它記下改到的格子的 A1 位址和插入、刪除了哪些列欄，因為 A1 位址只在寫入當下算得出來（之後列會移動），從列的 id 事後推回去不可靠。說明的形狀是 `core/change.ts` 的 `ChangeDetail` 其中一種（試算表是 `change: 'sheet'`），`detailAudience` 決定 Agent 讀不讀得到；`sheet` 只有這張表自己的格子和列欄，給 `everyone`。同一筆修改若也是 Agent 連帶刪了隱藏節點，`hidden_along` 優先；種類的寫入不會刪節點，兩者實際上不會同時出現。
@@ -830,3 +832,9 @@ Aina 要讓人（網頁）、Agent（MCP）、之後的 app（SDK）和 cron、w
     - 舊索引的頁面留在檔案裡給之後的寫入用，不縮小檔案（`data.db` 不能 `VACUUM`）。
 791. **一列在一次寫入裡只驗證一次。** 從請求或資料庫進來時，`AnyTable.typed` 用那張表的 schema 檢查，並記住檢查過的那個物件。之後 `nodeOf`、`searchOf`、`rules` 和 `settle` 拿到同一個物件就不再檢查，拿到別的物件（別處直接從資料庫讀出來的列）照樣檢查。所以邊界的檢查沒有變少，只拿掉同一列重複的八次。
 792. **寫入把自己的紀錄直接交給 `drainOutbox`。** `_aina_outbox` 照樣在同一個交易裡寫入，log.db 提交後才刪，所以每個當機點的結果都和以前一樣。只有前一次留下來的紀錄才從 `_aina_outbox` 讀回來解析。
+
+### 拿掉試算表（決定 86）
+
+800. **`kinds/sheet/` 只剩 migration。** `0001` 已經發布，不能改也不能刪；`0002` 把底下的頁面移走，再刪掉整套表。舊還原點打開時照順序跑這兩支，所以不用另外處理。`migrations/` 的資料夾名稱就是那一套的名稱，留著才接得上。
+801. **不再有的種類只寫在 `core/kinds.ts` 的 `formerSheet`。** 紀錄和文件裡還有它的字，所以三個地方認得：`core/nodes.ts` 的 `whyNoMore`（不能再建立，撤銷也不行）、`changes/history.ts` 的撤銷（那個節點的列一律略過，全部都是就拒絕），和文件語法的嵌入。嵌入一定要認得：認不得的 `aina:` 圖片會被退回，那份文件就不能再整份寫入。
+802. **`defineTable` 沒有 `derived`，committer 沒有 `ownRevs`，還原沒有 `carry`。** 三個都只有試算表在用。
