@@ -1,22 +1,25 @@
 /** What the upgrade does to a project that had spreadsheets, and to its restore points and history (docs/decisions/86). */
-import { afterEach, expect, test } from 'bun:test'
+import { afterEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type NodeId, newId, type ProjectId } from '../../core/ids'
 import { text } from '../../core/text'
 import { loadMigrations, migrate, srcRoot } from '../../migrations/migrate'
 import { openDb } from '../../store/sqlite'
+import { ainaJson } from '../../testing/aina-json'
+import { checkout, type OpenedApp, openTo, overview, serveWorld, visitor } from '../../testing/apps'
 import { cleanupTempDirs, tempDir } from '../../testing/tmp'
 import { createWorld, everyChange, type World } from '../../testing/world'
 
+setDefaultTimeout(30_000)
 afterEach(cleanupTempDirs)
 
 type Node = { id: NodeId; parentId: NodeId | null; kind: string; title: string }
 
-async function setup() {
-  const w = createWorld()
+async function setup(w = createWorld()) {
   const ann = w.user('小安')
-  const agent = w.agentSession(w.agent(ann, 'Rakazo'))
+  const helper = w.agent(ann, 'Rakazo')
+  const agent = w.agentSession(helper)
   const id = await w.createProject(ann, '旅行')
   const tree = async (who = ann.session) => (await w.ok<{ tree: Node[] }>(who, 'projects.get', { projectId: id })).tree
   const write = async <T>(action: string, input: object) => {
@@ -30,7 +33,7 @@ async function setup() {
       .changes[0]?.id as string
   const under = (nodes: readonly Node[], parent: NodeId | null = null) =>
     nodes.filter((n) => n.parentId === parent).map((n) => n.title)
-  return { w, ann, agent, id, tree, write, add, lastChange, under }
+  return { w, ann, helper, agent, id, tree, write, add, lastChange, under }
 }
 
 /**
@@ -249,4 +252,111 @@ test('a document that embeds one keeps its line, shows nothing there, and is wri
   const docx = await w.ok<{ size: number }>(ann.session, 'export.run', { projectId: id, nodeId: page, format: 'docx' })
   expect(docx.size).toBeGreaterThan(1000)
   w.close()
+})
+
+test('an app that was live and declared one stays live as it was, and reads and writes its database', async () => {
+  const s = serveWorld()
+  const { w, ann, helper, agent, id, add } = await setup(s.world)
+  const budget = await add('預算')
+  const under = await add('底下的筆記', budget)
+  const bookings = await add('訂位', null, 'database')
+  const other = await add('通訊錄', null, 'database')
+  const page = await add('行程', null, 'app')
+  const { folder } = await overview(w, agent, id, page)
+  const repo = await checkout(s, id, w.agentToken(helper))
+  const main = `${folder}/src/main.tsx`
+  const manifest = `${folder}/aina.json`
+  const push = async (files: Record<string, string>) => {
+    repo.write(files)
+    const { code, out } = await repo.push()
+    expect(code).toBe(0)
+    return out
+  }
+  await push({
+    [main]: "document.title = '升級前'",
+    [manifest]: ainaJson({ read: [budget], write: [bookings] }),
+  })
+  const { live } = await overview(w, agent, id, page)
+  const { link } = await openTo(w, ann, id, page, 'link')
+
+  const login = w.login(ann.id)
+  /** The page as it is sent, but for what every visit has anew, and what it may do from there. */
+  const visit = async (url: string | null | undefined, who: string | null) => {
+    s.advance(10_000)
+    const app = await visitor(s, who).open(url ?? '')
+    const body = app.body
+      .replace(/<meta name="aina-app" content="[^"]*">/, '')
+      .replace(/\/_aina\/p\/[^/]+\//g, '/_aina/p/')
+    return { app, sent: { status: app.status, body, script: await (await app.file(app.script())).text() } }
+  }
+  const ask = async (app: OpenedApp, action: string, input: object) => {
+    const res = await app.api(action, input)
+    // biome-ignore lint/suspicious/noExplicitAny: each line below says what it reads of an answer
+    return { status: res.status, ...((await res.json()) as { value?: any; error?: { code: string } }) }
+  }
+  /** Asked as the SDK does for `watch`: of all of these, the ones the page may read. */
+  const reached = async (app: OpenedApp) => {
+    const { value } = await ask(app, 'apps.versions', { ifThere: [budget, under, bookings, other, page] })
+    return Object.keys(value.changedAt).filter((node) => value.changedAt[node] !== null)
+  }
+  const book = async (app: OpenedApp, name: string) => {
+    const { basis } = (await ask(app, 'apps.versions', {})).value
+    return ask(app, 'database.write_rows', { nodeId: bookings, basis, rows: [{ cells: { 名稱: name } }] })
+  }
+  const booked = async (app: OpenedApp) =>
+    (await ask(app, 'database.query', { nodeId: bookings })).value.rows.map(
+      (r: { cells: { 名稱: string } }) => r.cells.名稱,
+    )
+
+  const [mine, theirs] = [await visit(live?.url, login), await visit(link, null)]
+  expect([mine.sent.status, theirs.sent.status]).toEqual([200, 200])
+  expect(mine.sent.script).toContain('升級前')
+  expect((await book(mine.app, '晚餐')).status).toBe(200)
+  for (const { app } of [mine, theirs]) expect(await reached(app)).toEqual([budget, bookings])
+
+  wereSheets(w, id, [budget])
+  s.restart()
+
+  const rows = ['晚餐']
+  /** The live version, to the person and to a visitor. Each round books one more. */
+  const asBefore = async () => {
+    const [a, v] = [await visit(live?.url, login), await visit(link, null)]
+    expect([a.sent, v.sent]).toEqual([mine.sent, theirs.sent])
+    const name = `第 ${rows.length + 1} 筆`
+    expect((await book(a.app, name)).status).toBe(200)
+    rows.push(name)
+    expect((await book(v.app, '訪客寫的')).status).toBe(404)
+    for (const { app } of [a, v]) {
+      expect(await booked(app)).toEqual(rows)
+      expect(await reached(app)).toEqual([bookings])
+      // What the SDK it was built with asks for, and what there is today.
+      for (const action of ['sheet.read', 'doc.read', 'database.query']) {
+        const gone = await ask(app, action, { nodeId: budget })
+        expect([action, gone.status, gone.error?.code]).toEqual([action, 404, 'not_found'])
+      }
+    }
+    const now = await overview(w, ann.session, id, page)
+    expect(now.live).toMatchObject({ buildId: live?.buildId, url: live?.url })
+    expect(now.access).toMatchObject({ level: 'link', link, asksForMore: false })
+    expect(now.access.exposes.map((x) => x.id)).toEqual([bookings])
+    return now
+  }
+  expect((await asBefore()).latest).toMatchObject({ buildId: live?.buildId, ok: true })
+
+  // A build with no input on record, as one that waited for npm is left, is made again when somebody looks.
+  w.aina.stores.get(id).log.run("UPDATE app_builds SET input = '' WHERE id = ?", [live?.buildId ?? ''])
+  const why = text.apps.build.nodeMissing(budget)
+  expect((await overview(w, agent, id, page)).latest).toMatchObject({ ok: false, issues: [{ message: why }] })
+  await asBefore()
+
+  // A new version is refused for naming it, and then for calling what the SDK no longer has.
+  expect(await push({ [main]: "document.title = '升級後'" })).toContain(why)
+  await asBefore()
+  const pushed = await push({
+    [main]: "import { readSheet } from '@aina/sdk'\nvoid readSheet",
+    [manifest]: ainaJson({ write: [bookings] }),
+  })
+  expect(pushed).toContain('readSheet')
+  expect((await asBefore()).latest?.ok).toBe(false)
+  await s.close()
 })
