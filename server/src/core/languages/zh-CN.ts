@@ -55,6 +55,7 @@ const words = {
     nodeHasChildren: '这个节点下面还有其他节点，不能整个移除',
     treeCorrupt: '树的结构已损坏（父节点形成循环），请倒回到较早的还原点',
     builtInTool: '终端和浏览器现在每个项目都有，不再放在树上，所以这个修改不能撤销',
+    spreadsheetGone: 'Aina 不再有电子表格，所以这个修改不能撤销',
     nodeNotDeleted: '这个节点没有被删除，不需要恢复',
     parentDeleted: '要放进去的位置已经被删除',
     afterNotSibling: 'afterId 必须是新父节点下面的节点，或填 null 排第一个',

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { isBuiltInTool } from './built-in-tools'
 import type { NodeId } from './ids'
+import { NodeKindSchema } from './kinds'
 import { defineTable, type RowOf, type RuleReader, type Stamped } from './table'
 import { text } from './text'
 
@@ -17,9 +18,18 @@ const columns = {
 type NodeContent = RowOf<typeof columns>
 type NodeChange = { readonly before: NodeContent | null; readonly after: NodeContent | null }
 
-/** Every project has these without a node, and no write makes one again, an undo of an old change included. */
-function notBuiltIn({ after }: NodeChange): string | null {
-  return after && isBuiltInTool(after.kind) ? text.rules.builtInTool : null
+/**
+ * Why there are no nodes of this kind any more, or null for one there is. The history still has them: the terminal
+ * and the browser every project has now without a node, and spreadsheets (docs/decisions/86).
+ */
+export function kindGone(kind: string): string | null {
+  if (NodeKindSchema.safeParse(kind).success) return null
+  return isBuiltInTool(kind) ? text.rules.builtInTool : text.rules.spreadsheetGone
+}
+
+/** No write makes a node of a kind that is gone, an undo of an old change included. */
+function kindExists({ after }: NodeChange): string | null {
+  return after && kindGone(after.kind)
 }
 
 /** A node's parent must exist. Checked when the parent changes, so renaming never pays for it. */
@@ -58,7 +68,7 @@ export const nodesTable = defineTable({
   node: (row) => row.id as NodeId,
   shown: 'asStored',
   search: (row) => row.title,
-  rules: [notBuiltIn, parentExists, noCycle, noOrphans],
+  rules: [kindExists, parentExists, noCycle, noOrphans],
 })
 
 export type NodeRow = Stamped<ReturnType<typeof nodesTable.parse>>

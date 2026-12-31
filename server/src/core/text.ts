@@ -61,6 +61,7 @@ const words = {
     nodeHasChildren: '這個節點底下還有其他節點，不能整個移除',
     treeCorrupt: '樹的結構已損壞（父節點形成循環），請倒回到較早的還原點',
     builtInTool: '終端機和瀏覽器現在每個專案都有，不再放在樹上，所以這個修改不能撤銷',
+    spreadsheetGone: 'Aina 不再有試算表，所以這個修改不能撤銷',
     nodeNotDeleted: '這個節點沒有被刪除，不需要復原',
     parentDeleted: '要放進去的位置已經被刪除',
     afterNotSibling: 'afterId 必須是新父節點底下的節點，或填 null 排第一個',

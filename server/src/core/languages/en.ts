@@ -64,6 +64,7 @@ const words = {
     nodeHasChildren: 'This node still has other nodes under it and can’t be removed entirely',
     treeCorrupt: 'The tree is damaged (parent nodes form a loop). Roll back to an earlier restore point',
     builtInTool: 'Every project now has its terminal and browser, outside the tree, so this change can’t be undone',
+    spreadsheetGone: 'Aina no longer has spreadsheets, so this change can’t be undone',
     nodeNotDeleted: 'This node isn’t deleted, so there’s nothing to restore',
     parentDeleted: 'The place to put it in has been deleted',
     afterNotSibling: 'afterId has to be a node under the new parent, or null to put it first',

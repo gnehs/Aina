@@ -1,10 +1,9 @@
 import { atLeast } from '../core/access'
 import type { ActorSnapshot, Via } from '../core/actor'
-import { isBuiltInTool } from '../core/built-in-tools'
 import { type Audience, type ChangeDetail, detailAudience, readDetail } from '../core/change'
 import { Abort, fail, RuleViolation, type UndoConflict } from '../core/errors'
 import type { ChangeId, NodeId } from '../core/ids'
-import { nodesTable } from '../core/nodes'
+import { kindGone, nodesTable } from '../core/nodes'
 import { rowDocTables } from '../core/row-docs'
 import { type Told, told } from '../core/saying'
 import { NodeIdSchema } from '../core/schema'
@@ -296,13 +295,25 @@ export function undo(
   ).map((r) => r.id)
   const seen = historyView(h).rows(ids)
   if (seen.length === 0) fail.notFound()
-  // What was done to the node of a terminal or a browser, from before they were built in, is left as it is.
-  const rows = seen.filter((r) => {
-    if (r.tbl !== nodesTable.name) return true
-    const row = parse<{ kind: string }>(r.after) ?? parse<{ kind: string }>(r.before)
-    return !isBuiltInTool(row?.kind ?? '')
-  })
-  if (rows.length === 0) fail.notAllowed(text.rules.builtInTool)
+  // What was done to a node of a kind that is gone, and to anything of it, is left as it is. A change of what was
+  // in one does not say its kind; the one that made it does.
+  const why = new Map<string, string | null>()
+  const goneOf = (node: string): string | null => {
+    const known = why.get(node)
+    if (known !== undefined) return known
+    const made = log.get<{ kind: string }>(
+      `SELECT json_extract(coalesce(after, before), '$.kind') AS kind FROM change_rows
+       WHERE tbl = ? AND row_key = ? ORDER BY rev LIMIT 1`,
+      [nodesTable.name, JSON.stringify([node])],
+    )
+    const gone = made ? kindGone(made.kind) : null
+    why.set(node, gone)
+    return gone
+  }
+  const rows = seen.filter((r) => tables(r.tbl) !== null && (r.node_id === null || goneOf(r.node_id) === null))
+  if (rows.length === 0) {
+    fail.notAllowed([...why.values()].find((w) => w !== null) ?? text.rules.spreadsheetGone)
+  }
   const undone = ids.filter((id) => rows.some((r) => r.change_id === id))
   const shown = rowsFor(h, tables)
   // The title of a row's document is a cell of the row, written again from there (decision 81).

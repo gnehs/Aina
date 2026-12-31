@@ -2,7 +2,8 @@
 import { afterEach, expect, setDefaultTimeout, test } from 'bun:test'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type NodeId, newId, type ProjectId } from '../../core/ids'
+import { type NodeId, type ProjectId } from '../../core/ids'
+import { text } from '../../core/text'
 import { loadMigrations, migrate, srcRoot } from '../../migrations/migrate'
 import { openDb } from '../../store/sqlite'
 import { cleanupTempDirs, tempDir } from '../../testing/tmp'
@@ -122,5 +123,81 @@ test('the pages under them move up to where they were, in order, and nobody sees
   // The tree still takes a page between two that moved.
   await write('tree.move_node', { nodeId: byTitle(after, '首頁'), parentId: null, afterId: byTitle(after, '甲') })
   expect(under(await tree()).slice(0, 3)).toEqual(['甲', '首頁', '乙'])
+  w.close()
+})
+
+test('undoing what was done to one says it is gone, and in a group undoes the rest without it', async () => {
+  const { w, ann, id, tree, write, add } = await setup()
+  const history = async () =>
+    (
+      await w.ok<{ changes: { id: string; groupId: string; action: string }[] }>(ann.session, 'history.read_changes', {
+        projectId: id,
+      })
+    ).changes
+  const latest = async () => (await history())[0]?.id as string
+  const budget = await add('預算')
+  const made = await latest()
+  const page = await add('首頁')
+  await write('tree.rename_node', { nodeId: page, title: '改過的首頁' })
+  const renamed = await latest()
+  await write('tree.rename_node', { nodeId: budget, title: '改過的預算' })
+  const edited = await latest()
+  await write('tree.delete_node', { nodeId: budget })
+  const removed = await latest()
+
+  // The log as the version from before wrote it: the spreadsheet's node, its cells, and the file it came from.
+  const { log } = w.aina.stores.get(id)
+  for (const side of ['before', 'after']) {
+    log.run(
+      `UPDATE change_rows SET ${side} = json_set(${side}, '$.kind', 'sheet') WHERE node_id = ? AND ${side} IS NOT NULL`,
+      [budget],
+    )
+  }
+  const logged = (changeId: string, tbl: string, key: unknown[], after: object) =>
+    log.run(
+      `INSERT INTO change_rows (change_id, rev, seq, tbl, row_key, node_id, before, after)
+       SELECT id, rev, 100 + (SELECT count(*) FROM change_rows), ?, ?, ?, NULL, ? FROM changes WHERE id = ?`,
+      [tbl, JSON.stringify(key), budget, JSON.stringify(after), changeId],
+    )
+  const cell = { node_id: budget, tab_id: 'sheet1', row_id: 1, col_id: 1, cell: '{"v":"機票"}' }
+  const cellKey = [budget, 'sheet1', 1, 1]
+  logged(made, '_aina_sheet_cells', cellKey, cell)
+  const source = {
+    node_id: budget,
+    file_id: 'fl_x',
+    version: 1,
+    name: '預算.xlsx',
+    at: '2026-01-02T03:04:05Z',
+    lost: '[]',
+  }
+  logged(made, '_aina_imports', [budget], source)
+  // Only a cell, as most edits of one were.
+  log.run('DELETE FROM change_rows WHERE change_id = ?', [edited])
+  logged(edited, '_aina_sheet_cells', cellKey, cell)
+  log.run("UPDATE changes SET group_id = 'grp_sheet' WHERE id IN (?, ?, ?)", [made, edited, renamed])
+  wereSheets(w, id, [budget])
+  w.reopen()
+
+  const before = await tree()
+  for (const changeId of [made, edited, removed]) {
+    for (const choice of [null, 'revert'] as const) {
+      const resolutions = choice && [
+        { table: '_aina_nodes', key: [budget], choice },
+        { table: '_aina_imports', key: [budget], choice },
+      ]
+      const r = await w.invoke(ann.session, 'history.undo', {
+        projectId: id,
+        changeId,
+        ...(resolutions && { resolutions }),
+      })
+      expect(r.ok ? 'ok' : r.error).toMatchObject({ code: 'not_allowed', message: text.rules.spreadsheetGone })
+    }
+  }
+  expect(await tree()).toEqual(before)
+
+  await w.ok(ann.session, 'history.undo', { projectId: id, groupId: 'grp_sheet' })
+  expect((await tree()).map((n) => n.title)).toEqual(['首頁'])
+  expect((await history())[0]).toMatchObject({ action: 'history.undo', undoes: [renamed] })
+  expect(leftOver(w, id)).toEqual(nothing)
   w.close()
 })
