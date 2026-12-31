@@ -255,20 +255,20 @@
     background: var(--aina-line);
   }
 
+  /*
+   * A pile: the newest in front, the edges of the older ones behind it, and all of them side by side under the
+   * pointer or the keyboard. The region has no height of its own. Toasts stand on its edge and pile up away from
+   * it. Where the region is put at the top of the page, set `--aina-toasts-up: -1` and
+   * `--aina-toasts-inset: 0 0 auto`, and they pile up downwards.
+   */
   .aina-toasts {
+    --aina-toasts-up: 1;
+    --aina-toasts-inset: auto 0 0;
     position: fixed;
     right: max(20px, env(safe-area-inset-right));
     bottom: max(20px, env(safe-area-inset-bottom));
     width: min(360px, calc(100vw - 24px));
     pointer-events: none;
-    & > ol {
-      display: flex;
-      flex-direction: column-reverse;
-      gap: 8px;
-      margin: 0;
-      padding: 0;
-      list-style: none;
-    }
     @media (max-width: 767px) {
       right: 50%;
       bottom: max(12px, env(safe-area-inset-bottom));
@@ -276,27 +276,86 @@
     }
   }
   .aina-toast {
+    --gap: 12px;
+    --lift: calc(var(--toast-index, 0) * var(--gap));
+    /* How far one that comes or goes is from its place, towards the edge of the page. */
+    --away: 0%;
+    position: absolute;
+    inset: var(--aina-toasts-inset);
+    z-index: calc(100 - var(--toast-index, 0));
     display: flex;
     align-items: flex-start;
     gap: 10px;
+    height: var(--toast-height);
     padding: 11px 10px 11px 14px;
     border: 0;
     border-radius: 13px;
-    background: var(--aina-frost);
-    backdrop-filter: var(--aina-frost-filter);
+    /* Not frosted: one lies on another, and a blur would be drawn again for each on every frame. */
+    background: var(--aina-paper-raised);
     color: var(--aina-ink);
-    box-shadow: var(--aina-shadow-pop);
+    box-shadow: var(--aina-shadow-toast);
     font-size: var(--aina-text-control);
     pointer-events: auto;
+    translate: var(--toast-swipe-x, 0px)
+      calc((var(--away) - var(--lift)) * var(--aina-toasts-up) + var(--toast-swipe-y, 0px));
+    /* From the side away from the edge, so that what shows of each is the same whatever its height. */
+    transform-origin: 50% calc(50% - 50% * var(--aina-toasts-up));
     transition:
-      opacity 260ms var(--aina-ease-out),
-      translate 260ms var(--aina-ease-out);
+      translate 400ms var(--aina-ease-out),
+      scale 400ms var(--aina-ease-out),
+      height 400ms var(--aina-ease-out),
+      opacity 300ms var(--aina-ease-out);
+    & > :not(button) {
+      transition: opacity 200ms var(--aina-ease-out);
+    }
+    &:not([data-front], [data-expanded]) {
+      height: var(--toast-front-height);
+      scale: calc(1 - var(--toast-index, 0) * 0.05);
+      & > * {
+        opacity: 0;
+        pointer-events: none;
+      }
+    }
+    &[data-expanded] {
+      --lift: calc(var(--toast-offset, 0px) + var(--toast-index, 0) * var(--gap));
+      /* The gaps belong to the pile, or it would close while the pointer crosses one. */
+      &::after {
+        content: "";
+        position: absolute;
+        inset: calc(var(--gap) * -1) 0;
+        z-index: -1;
+      }
+    }
     &:is([data-starting-style], [data-ending-style]) {
       opacity: 0;
-      translate: 0 14px;
+    }
+    &[data-front]:is([data-starting-style], [data-ending-style]):not([data-swipe-direction]) {
+      --away: 100%;
     }
     &[data-ending-style] {
-      transition-duration: 160ms;
+      transition-duration: 200ms;
+      pointer-events: none;
+    }
+    /* One with a newer one in front of it goes from where it is, under the others. */
+    :not([data-ending-style]) ~ &[data-ending-style]:not([data-swipe-direction]) {
+      --away: 0%;
+      z-index: 0;
+    }
+    /* Swiped away, it goes on the way it was going. */
+    &[data-swipe-direction="right"] {
+      --toast-swipe-x: 100% !important;
+    }
+    &[data-swipe-direction="left"] {
+      --toast-swipe-x: -100% !important;
+    }
+    &[data-swipe-direction="down"] {
+      --toast-swipe-y: 100% !important;
+    }
+    &[data-swiping] {
+      transition: none;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      --away: 0% !important;
     }
     @media (forced-colors: active) {
       outline: 1px solid CanvasText;

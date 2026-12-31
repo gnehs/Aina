@@ -150,7 +150,7 @@ async function checkIconsOpaque(page: Page): Promise<string[]> {
     }
     for (const svg of document.querySelectorAll('svg')) {
       const rect = svg.getBoundingClientRect()
-      if (!rect.width || !svg.checkVisibility()) continue
+      if (!rect.width || !svg.checkVisibility({ opacityProperty: true })) continue
       let el: Element | null = svg
       while (el && el !== document.documentElement) {
         const cs = getComputedStyle(el)

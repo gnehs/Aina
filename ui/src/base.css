@@ -48,10 +48,13 @@
     .aina-backdrop,
     .aina-dialog:not([data-presentation="sheet"]),
     .aina-menu,
-    .aina-popover,
-    .aina-toast {
+    .aina-popover {
       scale: none !important;
       translate: none !important;
+      transition: opacity 120ms ease !important;
+    }
+    /* Where it stands in the pile is a translate too: it is there at once. */
+    .aina-toast {
       transition: opacity 120ms ease !important;
     }
   }
