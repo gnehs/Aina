@@ -16,8 +16,8 @@ import { renderOutcome } from './render'
 
 /**
  * The MCP tool table, derived from the registry. Only actions this session may use are listed
- * (spec §12). Validation is not done by the SDK: arguments go to invoke unchanged, so MCP and HTTP
- * report errors the same way.
+ * (spec §12). Validation is not done by the SDK: arguments go to invoke as they came, but for
+ * `readBooleans`, so MCP and HTTP report errors the same way.
  *
  * The address may ask for some groups of them only (mcp-groups.ts).
  */
@@ -46,6 +46,23 @@ function annotationsOf(def: ActionDef, tool: string) {
     readOnlyHint,
     ...(readOnlyHint ? {} : { destructiveHint: def.impact !== 'adds' }),
   }
+}
+
+/**
+ * A client keeps the list of tools it read, sometimes for days and across an update of Aina. A field
+ * added since has no type in that list, so `true` arrives as the text "true". It is read as a boolean
+ * only where the field refuses the text and takes the boolean: a title may still be "true".
+ */
+function readBooleans(def: ActionDef, args: Record<string, unknown>): Record<string, unknown> {
+  const { shape } = wireSchema(def)
+  return Object.fromEntries(
+    Object.entries(args).map(([name, sent]) => {
+      const field = Object.hasOwn(shape, name) ? shape[name] : undefined
+      if (!field || (sent !== 'true' && sent !== 'false')) return [name, sent]
+      const meant = sent === 'true'
+      return [name, !z.safeParse(field, sent).success && z.safeParse(field, meant).success ? meant : sent]
+    }),
+  )
 }
 
 export function createMcpServer(
@@ -89,7 +106,7 @@ export function createMcpServer(
         ? { ok: false, error: notFound }
         : !listed(tool)
           ? { ok: false, error: { code: 'not_allowed', message: text.mcp.notListed(tool, groupsWith(tool)) } }
-          : await deps.invoke(def, session, request.params.arguments ?? {}, from)
+          : await deps.invoke(def, session, readBooleans(def, request.params.arguments ?? {}), from)
     const { rest, picture } = withoutPicture(outcome)
     return {
       content: [

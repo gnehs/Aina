@@ -217,6 +217,34 @@ test('a persona can set the connection’s own picture, which is nobody else’s
   w.close()
 })
 
+test('a client with an older list of tools sends true as text, and is understood where only a boolean fits', async () => {
+  const { w, session, introduce, project, basis } = await setup()
+  await introduce('絲揪')
+  const mcp = await w.mcp(session)
+  const own = { as: '絲揪', reason }
+  const set = (connection: unknown) => mcp.call('set_avatar', { ...own, image: null, connection })
+  expect((await set('true')).isError).toBe(false)
+  // `false` is not something `connection` takes, and no other text stands for `true`.
+  for (const sent of ['false', 'True', '1', 1]) expect((await set(sent)).isError).toBe(true)
+
+  const create = async (title: string, more: object = {}) =>
+    mcp.call('create_node', {
+      ...own,
+      projectId: project,
+      basis: await basis(),
+      parentId: null,
+      kind: 'doc',
+      title,
+      ...more,
+    })
+  const titles = async () => (await mcp.call('get_project', { projectId: project })).text
+  expect((await create('只是試試', { dry_run: 'true' })).isError).toBe(false)
+  expect(await titles()).not.toContain('只是試試')
+  expect((await create('true', { dry_run: 'false' })).isError).toBe(false)
+  expect(await titles()).toContain('"title":"true"')
+  w.close()
+})
+
 test('new names are no way past the limit on changing pictures', async () => {
   const { w, session, introduce } = await setup()
   const nothing = new Uint8Array(1)
