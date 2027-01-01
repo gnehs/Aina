@@ -20,7 +20,15 @@ import type { NodeId, ProjectId } from '../core/ids'
 import { writable } from '../core/lifecycle'
 import { nodesTable } from '../core/nodes'
 import { text } from '../core/text'
-import { type AppVisitor, assertVisitor, type LinkScope, type LinkVisitor, type Visitor } from '../core/visitor'
+import {
+  type AppVisitor,
+  assertFeedReader,
+  assertVisitor,
+  type FeedReader,
+  type LinkScope,
+  type LinkVisitor,
+  type Visitor,
+} from '../core/visitor'
 import type { AgentFacts, AinaDb } from '../store/aina-db'
 import type { ProjectStore, ProjectStores } from '../store/project-store'
 import { createView, type FilesShown, type ReadView } from './view'
@@ -214,6 +222,22 @@ export function createGate(deps: { aina: AinaDb; stores: ProjectStores; filesSho
   return {
     openLink,
     holds,
+
+    /**
+     * What a calendar subscription reads: the projects its person can read now, through the same view they
+     * have on the web. null once they are disabled, or for one project's, once they cannot read it.
+     */
+    feed(reader: FeedReader): { readonly project: ProjectFacts; readonly view: ReadView }[] | null {
+      assertFeedReader(reader)
+      const { user, project: only } = reader
+      if (aina.user(user)?.disabled !== false) return null
+      const found = (only ? [only] : aina.projectIdsFor(user)).flatMap((id) => {
+        const project = aina.project(id)
+        const d = project && decideFor({ kind: 'human', userId: user }, project)
+        return project && d?.allow ? [{ project, view: createView(stores.get(id).db, d.visibility).view }] : []
+      })
+      return only && !found.length ? null : found
+    },
 
     /** What a link to these pages would show, for their owner to look at before or after making it. */
     asLinked: (h: Handle<'manage', 'owner'>, shows: LinkScope): ReadView => linkView(h.project.id, shows),

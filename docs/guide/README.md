@@ -27,7 +27,7 @@ Aina is still in early development. v0.6 is done. This is what works today:
 - **Sample projects:** On their first sign-in, everyone gets two projects of their own. “Welcome to Aina” helps you connect an agent and give it its first task. “Hokkaido trip” is a sample trip, filled in with a document, a database and an app with a map. Both apps build on an Aina without a network; the map underneath them is downloaded when first needed, about 130 MB for Taiwan and much less for the parts of Hokkaido. Rename them, archive them or delete them. They won’t come back on their own, but you can add a fresh copy from “New project”. “New project” also has a food map of Taiwan: an app with a map, a database behind it, and made-up places and awards that you can ask your agent to replace with a real list.
 - **Agents:** Paste a prompt to your agent and confirm on a web page, and it’s connected. See [Connecting an agent](agents.md#connecting-an-agent). You can also add an agent and a token by hand in the settings. Agents read and write through the MCP endpoint (`/mcp`). Projects they create start as drafts.
 - **Documents and databases:** Edit both right on the page. When a person and an agent change the same spot, Aina points out the conflict. Databases have table, calendar, timeline and gallery views, and can be queried with SQL.
-- **Calendar:** See what’s coming up in all your projects, or in one of them, as a month or a list. Drag an item to change its date. Turn off the projects and databases you don’t want to see; your account remembers. Dates come from the calendar and timeline views of your databases, and agents can ask for the same events.
+- **Calendar:** See what’s coming up in all your projects, or in one of them, as a month or a list. Drag an item to change its date. Turn off the projects and databases you don’t want to see; your account remembers. Dates come from the calendar and timeline views of your databases, and agents can ask for the same events. You can [subscribe to it](#calendar-subscriptions) from the calendar app on your phone.
 - **Import and export:** Import xlsx, csv, tsv, docx, md, html and txt. Excel and CSV files become databases, with the results of formulas rather than the formulas. Export xlsx, csv, docx, md and pdf. Saving a document as PDF needs the [browser service](browser.md#pdf).
 - **Files:** Drop in files or folders, resume interrupted uploads, preview, tag, and keep old versions. Agents can list, download and upload files too.
 - **History and restore points:** Every change is recorded. Undo a single change or a whole group. Restore points are created every hour, or by hand, and the whole project can be rolled back to one.
@@ -43,8 +43,20 @@ Aina is still in early development. v0.6 is done. This is what works today:
 This is still missing:
 
 - Sharing just one part of a project with members.
-- Generating images, and calendar subscriptions.
+- Generating images, and bringing other calendars into Aina.
 - Copies of a project to try things in.
 - Built-in HTTPS. For an encrypted connection, put Aina behind a reverse proxy or a VPN.
 
 Ideas for later are under [“還在想” in the v0.4 requirements](../v0.4.md#ideas) (in Chinese). None of them is decided yet.
+
+<a id="calendar-subscriptions"></a>
+
+## Calendar subscriptions
+
+Your phone or computer can show an Aina calendar in its own calendar app. Open a calendar, press “Subscribe” and create an address. It only goes one way: you change things in Aina, and the calendar app picks them up when it next asks. How often that is depends on the app, and Google Calendar can take hours.
+
+- **The address works like a password.** Anyone who has it can read that calendar without logging in. It is part of the path, so proxies and tunnels in front of Aina write it in their logs. If it gets out, change it or turn the subscription off.
+- **The app has to reach Aina.** An iPhone or a Mac fetches the address itself, so away from home it needs an address that works from there. Google Calendar fetches from Google’s servers, so Aina has to be reachable from the internet.
+- **Another sign-in in front of Aina blocks it.** Calendar apps can’t get past the login page of a reverse proxy or an access gateway. Let requests under `/calendar-feed/` through without it.
+
+Changes to `AINA_ORIGIN` or the port change the address, and calendars that subscribed have to be added again.

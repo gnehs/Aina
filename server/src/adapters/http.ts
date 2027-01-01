@@ -109,6 +109,8 @@ const linkCookie = 'aina_link'
 const sharedPage = '/share'
 const sharedRoutes = '/api/shared'
 const ssoCallback = '/auth/sso/callback'
+const feedRoutes = '/calendar-feed'
+const feedCache = { 'cache-control': 'private, no-cache', 'x-robots-tag': 'noindex, nofollow' } as const
 
 /** A policy has no way to write an IPv6 address, so apps do not open at one. */
 const frames = (origins: readonly string[], paths: readonly string[]) =>
@@ -214,6 +216,11 @@ export function createHttpApp(deps: {
   visitorOf: (secret: string) => LinkVisitor | null
   visitorInvoke: VisitorInvoke
   guestBudget: GuestBudget
+  /**
+   * The iCalendar file a subscription's secret stands for, as it is now; null when it opens nothing.
+   * `origin`: where this request opened Aina, for the links in it.
+   */
+  calendarFeed(secret: string, floating: boolean, origin: string): string | null
   /** Agents asking to be connected, before they have a token. */
   connections: Connections
   /** What the identity service keeps over SCIM. */
@@ -520,6 +527,32 @@ export function createHttpApp(deps: {
     const visitor = deps.visitorOf(getCookie(c, linkCookie) ?? '')
     return visitor?.linkId === c.req.param('link') ? visitor : null
   }
+
+  /**
+   * Calendar subscriptions (docs/decisions/88), read by calendar apps, which have no login. Neither the
+   * cookie nor Authorization is looked at. Whatever opens nothing gets the same answer.
+   */
+  const noFeed = () => new Response('not found', { status: 404, headers: feedHeaders })
+  const feedHeaders = { 'content-type': 'text/plain; charset=utf-8', ...feedCache }
+  app.on(['GET', 'HEAD'], `${feedRoutes}/*`, async (c) => {
+    const [secret = '', file = '', ...rest] = c.req.path.slice(feedRoutes.length + 1).split('/')
+    const spent = await deps.guestBudget.spend(clientOf(c).ip, () => {
+      const known = rest.length === 0 && (file === 'floating.ics' || file === 'utc.ics')
+      return known ? deps.calendarFeed(secret, file === 'floating.ics', siteOf(c.req.raw)) : null
+    })
+    if (!spent.ok) return busy(spent.retryAfterMs)
+    const body = spent.value
+    if (body === null) return noFeed()
+    const etag = `"${new Bun.CryptoHasher('sha256').update(body).digest('base64url')}"`
+    const headers = { 'content-type': 'text/calendar; charset=utf-8', etag, ...feedCache }
+    // A cache in front may mark it weak, which is still this file.
+    const held = (c.req.header('if-none-match') ?? '').split(',').map((t) => t.trim().replace(/^W\//, ''))
+    if (held.includes(etag)) return new Response(null, { status: 304, headers })
+    if (c.req.method === 'HEAD') return new Response(null, { status: 200, headers })
+    const sent = deps.guestBudget.carry(clientOf(c).ip, body)
+    if (!sent.ok) return busy(sent.retryAfterMs)
+    return new Response(sent.body, { status: 200, headers })
+  })
 
   app.post(`${sharedRoutes}/open`, async (c) => {
     const refused = await takeBody(c, bodyLimit.anyone)

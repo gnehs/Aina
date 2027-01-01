@@ -12,7 +12,7 @@
     "": "ba6b4a84.9a77ab25"
   },
   "docs/guide/ja/README.md": {
-    "": "645b9831.04e06e6c"
+    "": "21c86654.70620a54"
   },
   "docs/guide/ja/accounts.md": {
     "": "2a03f47f.b541750e"
@@ -33,7 +33,7 @@
     "": "505cd797.689501cd"
   },
   "docs/guide/zh-TW/README.md": {
-    "": "645b9831.3657b2d7"
+    "": "21c86654.ba544d27"
   },
   "docs/guide/zh-TW/accounts.md": {
     "": "2a03f47f.e8432680"
@@ -240,6 +240,8 @@
     "text.browser.notReady": "b0416e04.740463b6",
     "text.browser.page": "6ea32caf.f4c1e5e9",
     "text.browser.rules": "a92adb00.8fe18db3",
+    "text.calendarFeed": "29f16a41.503735f4",
+    "text.calendarFeed.actions": "1bfe3b9e.1523a931",
     "text.cli": "dd6f0601.f2d73016",
     "text.connect": "c7b194e5.3bf1dc95",
     "text.connect.why": "69cbd9af.e4bad403",
@@ -447,6 +449,8 @@
     "text.browser.notReady": "b0416e04.88c628bb",
     "text.browser.page": "6ea32caf.5f1300bd",
     "text.browser.rules": "a92adb00.d3f054bd",
+    "text.calendarFeed": "29f16a41.c496a5e6",
+    "text.calendarFeed.actions": "1bfe3b9e.c1107aed",
     "text.cli": "dd6f0601.060dfb5b",
     "text.connect": "c7b194e5.c4abdc37",
     "text.connect.why": "69cbd9af.dce1f7dc",
@@ -869,6 +873,7 @@
     "browser.trouble.stand_in_address": "c98000d2.4a5cf4f0",
     "browser.trouble.timeout": "defab040.2efc3f89",
     "calendar": "d960fcae.9082766f",
+    "calendar.subscribe": "aed9ea4f.3807ba80",
     "connect": "a44e8e06.822a4d27",
     "connect.decided.approved": "a4ece10a.dc473555",
     "connect.decided.connected": "0d67e885.48308e44",
@@ -1131,6 +1136,7 @@
     "browser.trouble.stand_in_address": "c98000d2.86ce6816",
     "browser.trouble.timeout": "defab040.6ada97ed",
     "calendar": "d960fcae.0b830c6c",
+    "calendar.subscribe": "aed9ea4f.f1ddaa06",
     "connect": "a44e8e06.4499b059",
     "connect.decided.approved": "a4ece10a.a0013016",
     "connect.decided.connected": "0d67e885.026da1c3",

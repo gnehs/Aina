@@ -1065,10 +1065,10 @@ export const workspace = {
   },
 
   /** Opens a node at one of its blocks. For a row or column of a database, `tableId` is the table it is in. */
-  jumpTo(projectId: ProjectId, nodeId: NodeId, blockId: string, tableId?: string) {
+  jumpTo(projectId: ProjectId, nodeId: NodeId, blockId: string, tableId?: string, how?: { replace: boolean }) {
     const at = { nodeId, ...(tableId ? { tableId } : {}) }
     set({ jump: { ...at, blockId } })
-    navigate({ name: 'node', projectId, ...at })
+    navigate({ name: 'node', projectId, ...at }, how)
   },
   clearJump() {
     set({ jump: null })

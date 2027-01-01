@@ -328,3 +328,27 @@ test('removing the waking of agents takes those triggers and their token, and le
   expect(readFileSync(path).includes('SEALED-WAKE-TOKEN')).toBe(false)
   db.close()
 })
+
+test('a server from before calendar subscriptions gains their tables and keeps what it had', () => {
+  const root = tempDir()
+  const set = join(root, 'migrations', 'aina')
+  mkdirSync(set, { recursive: true })
+  const all = loadMigrations(srcRoot, 'aina')
+  const feeds = all.findIndex((m) => m.name === 'calendar_feeds')
+  const db = openDb(join(root, 'aina.db'))
+  migrate(db, all.slice(0, feeds), () => 'unused')
+  db.run(
+    "INSERT INTO users (id, username, name, is_admin, created_at) VALUES ('usr_ann', 'ann', '小安', 0, '2026-01-01')",
+  )
+  let copied = 0
+
+  migrate(db, all, () => `copy ${++copied}`)
+  expect(copied).toBe(1)
+  expect(db.all('SELECT id FROM users')).toEqual([{ id: 'usr_ann' }])
+  db.run("INSERT INTO calendar_feeds VALUES ('one', 'usr_ann', NULL, 's1', 'zh-TW', '2026-01-01')")
+  // One for each calendar of each person, that of all projects too, where there is no project to tell by.
+  expect(() =>
+    db.run("INSERT INTO calendar_feeds VALUES ('two', 'usr_ann', NULL, 's2', 'zh-TW', '2026-01-01')"),
+  ).toThrow()
+  db.close()
+})

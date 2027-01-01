@@ -881,9 +881,12 @@ function Blank({ says, onRetry }: { says?: string | undefined; onRetry?: (() => 
 function Database({
   shown: { projectId, nodeId, editable, at: past },
   asked,
+  row,
 }: {
   shown: Shown
   asked: string | undefined
+  /** The row the address leads to. */
+  row: string | undefined
 }) {
   const tables = useTables(projectId, nodeId, past)
   const panelId = useId()
@@ -903,6 +906,10 @@ function Database({
   useEffect(() => {
     if (seeking) void readTables(projectId, nodeId, past).then(() => setSought(asked))
   }, [seeking, asked, projectId, nodeId, past])
+  // Gone from the address once it is on its way there, so that going back does not lead to it again.
+  useEffect(() => {
+    if (row && currentId && !seeking) workspace.jumpTo(projectId, nodeId, row, currentId, { replace: true })
+  }, [row, currentId, seeking, projectId, nodeId])
   // The address says which one it is, for a link to it and for reloading; with only one there is nothing to say.
   const addressed = list.length > 1 ? currentId : undefined
   useEffect(() => {
@@ -1010,6 +1017,6 @@ export async function ahead(projectId: ProjectId, nodeId: NodeId) {
 export default function View() {
   const shown = useShown()
   const route = useRoute()
-  const asked = route.name === 'node' ? route.tableId : undefined
-  return shown && <Database key={`${shown.nodeId} ${shown.at}`} shown={shown} asked={asked} />
+  const { tableId: asked, row } = route.name === 'node' ? route : {}
+  return shown && <Database key={`${shown.nodeId} ${shown.at}`} shown={shown} asked={asked} row={row} />
 }

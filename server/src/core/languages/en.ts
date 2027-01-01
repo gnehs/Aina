@@ -362,6 +362,17 @@ const words = {
       'This Aina has no HTTPS address, so notifications can’t be turned on. Ask an admin to add one under “Settings → Address and proxy”.',
     tooMany: (most: number) => `At most ${most} devices can get notifications. Remove one first.`,
   },
+  calendarFeed: {
+    allName: 'Aina calendar',
+    untitled: 'Untitled',
+    actions: {
+      get: 'For the web: your own subscription address for a calendar and the columns it adds.',
+      open: 'For the web: makes a subscription address for one of your calendars. Whoever has it can read it without logging in.',
+      replace: 'For the web: changes the subscription address. The old one stops at once.',
+      close: 'For the web: turns the subscription off. The address stops at once.',
+      column: 'For the web: whether events in the subscription include a column.',
+    },
+  },
   viewLinks: {
     actions: {
       list: 'The owner lists the open view links in a project.',

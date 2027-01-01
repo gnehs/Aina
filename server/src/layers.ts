@@ -116,5 +116,6 @@ export const restrictedSymbols: readonly {
   { from: 'store/sqlite.ts', name: 'openDb', allowed: openers },
   { from: 'core/actor.ts', name: 'mintSession', allowed: ['auth/'] },
   { from: 'core/visitor.ts', name: 'mintVisitor', allowed: ['auth/'] },
+  { from: 'core/visitor.ts', name: 'mintFeedReader', allowed: ['auth/'] },
   // Formulas are other people's programs: the server reaches the engine only through the isolate.
 ]

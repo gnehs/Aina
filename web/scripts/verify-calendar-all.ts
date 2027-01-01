@@ -2,16 +2,17 @@
  * The calendar of all projects and what a calendar leaves out, in headless Chromium and WebKit against a
  * real server: what is on it and in which color, turning projects and databases off and seeing that from
  * another browser, a project that may only be looked at, others changing and removing, projects the sidebar
- * never opened, a save that fails or whose answer is lost, a slow server, nothing to show, and a phone's width.
+ * never opened, a save that fails or whose answer is lost, a slow server, nothing to show, a phone's width, and
+ * subscribing to a calendar (decision 88).
  *
  * Screenshots go to web/out/calendar-all/, the chosen ones to docs/decisions/assets/calendar-all-*.png.
  * Exits non-zero on any failed step or console error.
  *
- * Each engine goes through it in four tracks at the same time, each with a server and a browser of its own. The people
+ * Each engine goes through it in five tracks at the same time, each with a server and a browser of its own. The people
  * and projects they start from are made once, and copied.
  *
  *   bun run --cwd web verify calendar-all     build, then check
- *   VERIFY_PORT=4000 bun scripts/verify-calendar-all.ts    takes that port and the eight after it
+ *   VERIFY_PORT=4000 bun scripts/verify-calendar-all.ts    takes that port and the ten after it
  *   VERIFY_TODAY=2027-01-31 bun scripts/verify-calendar-all.ts    as if it were that day in the browser
  */
 import { spawnSync } from 'node:child_process'
@@ -959,8 +960,94 @@ async function membership(engine: Engine, port: number, made: Made) {
   })
 }
 
+/** 訂閱: the address a calendar app reads, what goes in it, and an event's way back to its row (decision 88). */
+async function subscribing(engine: Engine, port: number, made: Made) {
+  const { step, say, shot, browser, page, trip, plans, event } = await desk(engine, port, made)
+  const dialog = page.locator('.cal-feed')
+  const address = (name: string) => dialog.getByRole('textbox', { name, exact: true }).inputValue()
+  const fetched = async (url: string) => {
+    const res = await page.request.get(url.replace(/^webcal:/, 'http:'))
+    return { status: res.status(), body: await res.text() }
+  }
+  const open = async (on: Page = page) => {
+    await on.locator('.cal-subscribe').click()
+    await on.locator('.cal-feed').waitFor()
+  }
+
+  await step(page, say('訂閱：建立網址、複製、附上欄位、更換、關閉，行程的網址打開那一列'), async () => {
+    await trip.write('database.change_schema', {
+      nodeId: plans.nodeId,
+      ops: [{ op: 'add', name: '備註', type: 'text' }],
+    })
+    await trip.write('database.write_rows', {
+      nodeId: plans.nodeId,
+      rows: [{ cells: { 名稱: '午餐', 日期: `${mid(12)}T12:00`, 備註: '靠窗的位子' } }],
+    })
+    await page.goto(trip.url)
+    await event('午餐').waitFor()
+    await open()
+    await dialog.getByRole('button', { name: '建立網址' }).click()
+    await dialog.getByRole('link', { name: '加到 iPhone、iPad 或 Mac' }).waitFor()
+    const apple = await address('iPhone、iPad 和 Mac 用的網址')
+    const other = await address('Google 日曆和其他用的網址')
+    assert(apple.startsWith('webcal://') && apple.endsWith('/floating.ics'), apple)
+    const first = await fetched(apple)
+    assert(first.status === 200 && first.body.includes('SUMMARY:午餐'), `${first.status}`)
+    assert(first.body.includes(`T120000\r\n`) && !first.body.includes('靠窗的位子'), 'as filled in, no columns')
+    assert((await fetched(other)).body.includes('T040000Z'), 'UTC for the others')
+    await dialog.getByRole('button', { name: '複製' }).last().click()
+    await dialog.getByText('已複製').waitFor()
+
+    await dialog.getByText('附上其他欄位').click()
+    await dialog.getByRole('checkbox', { name: '備註' }).check()
+    await until('the column is in the file', async () => (await fetched(apple)).body.includes('備註：靠窗的位子'))
+    await shot(page, 'subscribe')
+    await checkNoOverflow(page, '.cal-feed')
+
+    const phone = await viewer(browser, {
+      storageState: made.logins.ann,
+      viewport: { width: 390, height: 780 },
+      hasTouch: true,
+      colorScheme: 'dark',
+    })
+    await phone.page.goto(trip.url)
+    await open(phone.page)
+    await phone.page.getByRole('link', { name: '加到 iPhone、iPad 或 Mac' }).waitFor()
+    await shot(phone.page, 'subscribe-mobile-dark')
+    await checkNoOverflow(phone.page, '.cal-feed')
+    await phone.context.close()
+
+    await dialog.getByRole('button', { name: '更換網址' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '更換網址' }).click()
+    await until('a new address', async () => (await address('iPhone、iPad 和 Mac 用的網址')) !== apple)
+    assert((await fetched(apple)).status === 404, 'the old one stopped')
+    const replaced = await address('iPhone、iPad 和 Mac 用的網址')
+    const now = await fetched(replaced)
+    assert(now.body.includes('備註：靠窗的位子'), 'the columns stay')
+    await dialog.getByRole('button', { name: '關閉訂閱' }).click()
+    await page.getByRole('alertdialog').getByRole('button', { name: '關閉訂閱' }).click()
+    await dialog.getByRole('button', { name: '建立網址' }).waitFor()
+    assert((await fetched(replaced)).status === 404, 'closed')
+
+    // The address of the last one, not of the row the table would start on anyway.
+    const lunch = now.body
+      .replaceAll('\r\n ', '')
+      .split('BEGIN:VEVENT')
+      .find((e) => e.includes('SUMMARY:午餐'))
+    const row = lunch?.match(/URL:(\S+row=\S+)/)?.[1]
+    assert(row, 'no address of a row')
+    await page.goto(row)
+    await until('the row is where the focus is', () =>
+      page.evaluate(
+        () => document.activeElement?.closest('.db-body [data-at]')?.textContent?.includes('午餐') ?? false,
+      ),
+    )
+    await until('the address no longer asks for the row', async () => !page.url().includes('row='))
+  })
+}
+
 const tracks = (['chromium', 'webkit'] as const).flatMap((engine) =>
-  [onIt, saving, slow, membership].map((run) => ({ engine, run })),
+  [onIt, saving, slow, membership, subscribing].map((run) => ({ engine, run })),
 )
 const made = await prepare(PORT + tracks.length)
 await Promise.all(tracks.map(({ engine, run }, i) => run(engine, PORT + i, made)))

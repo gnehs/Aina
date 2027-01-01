@@ -169,6 +169,9 @@ async function full(s: ReturnType<typeof serveWorld>, ann: TestUser, bob: TestUs
   const { links } = await w.ok<{ links: { url: string }[] }>(ann.session, 'links.open', {
     ...{ projectId: project, nodeId: null, library: true },
   })
+  await w.ok(ann.session, 'calendar.feed_open', { projectId: project })
+  const feed = aina.calendarFeeds.of(ann.id, project)
+  aina.calendarFeeds.setColumn(feed?.id ?? '', { projectId: project, tableId: 'tbl_1', columnId: mark }, true)
   const own = paths.project(project)
   const work = join(paths.workspaces, project)
   const put = (path: string) => {

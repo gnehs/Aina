@@ -39,14 +39,14 @@ function projectsOf({ services, session }: AccountContext, projectId: ProjectId 
   return [readable.find((h) => h.project.id === projectId) ?? fail.notFound()]
 }
 
-const viewsOf = (view: ReadView, table: DbTable): View[] =>
+export const viewsOf = (view: ReadView, table: DbTable): View[] =>
   loadViews(view, table).map((v) => ({ id: v.view_id, name: v.name, type: v.type, config: viewConfigOf(v) }))
 
 /**
  * A table's columns and rows as `eventsOf` needs them. What links stand for takes reading other tables,
  * so it is looked up only where a name or a filter rests on it.
  */
-function contentOf(view: ReadView, table: DbTable, views: readonly View[]) {
+function contentOf(view: ReadView, table: DbTable, views: readonly View[], also?: ReadonlySet<string>) {
   const columns = loadColumns(view, table)
   const [name] = columns
   const byId = new Map(columns.map((c) => [c.id, c]))
@@ -57,7 +57,8 @@ function contentOf(view: ReadView, table: DbTable, views: readonly View[]) {
       return !column || isLink(column)
     }),
   )
-  if (onLinks || (name && isLink(name))) return loadTable(view, table)
+  if (onLinks || (name && isLink(name)) || columns.some((c) => also?.has(c.id) && isLink(c)))
+    return loadTable(view, table)
   return { columns, rows: listRows(view, table).map((r) => ({ id: r.row_id, cells: cellsOf(r) })) }
 }
 
@@ -67,14 +68,18 @@ type Source = {
   readonly title: string
   readonly table: DbTable
   readonly columns: ReturnType<typeof contentOf>['columns']
+  readonly rows: ReturnType<typeof contentOf>['rows']
   readonly views: ReturnType<typeof datedViews>
   readonly events: readonly RowEvent[]
 }
 /** A table with dates that no view lays out by them yet. */
 type Addable = { readonly nodeId: NodeId; readonly tableId: string; readonly title: string; readonly table: string }
 
-/** The tables of a project that are on the calendar, with their events in the range, and those that could be. */
-function readCalendar(view: ReadView, range: DayRange) {
+/**
+ * The tables of a project that are on the calendar, with their events in the range, and those that could be.
+ * `also`: columns the caller will read besides, so that the names behind their links are looked up.
+ */
+export function readCalendar(view: ReadView, range: DayRange, also?: ReadonlySet<string>) {
   const sources: Source[] = []
   const addable: Addable[] = []
   for (const node of view.nodes()) {
@@ -87,11 +92,11 @@ function readCalendar(view: ReadView, range: DayRange) {
           addable.push({ nodeId, tableId: table.id, title: node.title, table: table.name })
         continue
       }
-      const { columns, rows } = contentOf(view, table, views)
+      const { columns, rows } = contentOf(view, table, views, also)
       const dated = datedViews(views, columns)
       if (!dated.length) continue
       const events = eventsOf(rows, columns, views, range)
-      sources.push({ nodeId, title: node.title, table, columns, views: dated, events })
+      sources.push({ nodeId, title: node.title, table, columns, rows, views: dated, events })
     }
   }
   return { sources, addable }

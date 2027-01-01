@@ -63,6 +63,7 @@ export default defineConfig({
       '/git': forward,
       '/app/': forward,
       '/hooks': forward,
+      '/calendar-feed': forward,
       '/connect.md': forward,
       '/oauth': forward,
       '/.well-known': forward,

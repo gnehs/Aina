@@ -312,6 +312,18 @@ const words = {
     needsHttps: '这台 Aina 还没有 HTTPS 的网址，不能开通知。请管理员把 HTTPS 的网址加进“设置 → 网址和代理”',
     tooMany: (most: number) => `最多 ${most} 台设备收通知，先移除一台`,
   },
+  calendarFeed: {
+    /** What the subscription of the calendar of all projects is called in a calendar app. */
+    allName: 'Aina 日历',
+    untitled: '未命名',
+    actions: {
+      get: '网页用：自己在一个日历上的订阅网址和要附上的字段。',
+      open: '网页用：替自己创建一个日历的订阅网址。有网址的人不用登录就看得到。',
+      replace: '网页用：换掉订阅网址，旧的立刻失效。',
+      close: '网页用：关闭订阅，网址立刻失效。',
+      column: '网页用：订阅的行程要不要附上某个字段。',
+    },
+  },
   viewLinks: {
     actions: {
       list: '所有者列出项目里开着的只读链接。',

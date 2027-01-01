@@ -39,6 +39,7 @@ import { pointsToKeep } from './apps/published'
 import { createApps } from './apps/service'
 import { createAppPages } from './auth/apps'
 import { automationCaller, automationSession } from './auth/automation'
+import { feedReaderOf } from './auth/calendar-feeds'
 import { createConnections } from './auth/connect'
 import { createDirectory } from './auth/directory'
 import { resumeSession } from './auth/grantee'
@@ -70,6 +71,7 @@ import { currentLanguage, inLanguage } from './core/speaking'
 import { text } from './core/text'
 import { isPast } from './core/time'
 import { createGate } from './gate/gate'
+import { feedFile } from './kinds/database/calendar-feed'
 import { createFilesShown, hasFolder, locateFile, placeUnder, refuseIfFull } from './kinds/files/library'
 import { smallerMaker } from './kinds/files/smaller/make'
 import { loadMigrations, migrate, migrationState, preMigrationCopier, srcRoot } from './migrations/migrate'
@@ -923,6 +925,14 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
         visitorOf: (secret) => visitorOf(aina, secret),
         visitorInvoke,
         guestBudget,
+        calendarFeed: (secret, floating, origin) => {
+          const reader = feedReaderOf(aina, secret)
+          const content = reader && services.account.calendarFeeds.read(reader)
+          if (!content) return null
+          return inLanguage(content.language ?? currentLanguage(), () =>
+            feedFile(content, { floating, now: now(), origin }),
+          )
+        },
         connections,
         directories: createDirectory(aina, () => ssoConfigOf(settings.value), now),
         settle: backends.settle,

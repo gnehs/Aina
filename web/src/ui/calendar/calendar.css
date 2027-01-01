@@ -289,3 +289,55 @@
     white-space: normal;
   }
 }
+
+/* 訂閱: one way of adding it after the other, then what goes in, then taking it back. */
+.cal-feed {
+  & h3 {
+    margin: 0;
+    font-size: 13px;
+  }
+
+  & .cal-feed-way {
+    display: grid;
+    gap: 6px;
+    justify-items: start;
+
+    & > .copy-field {
+      justify-self: stretch;
+    }
+  }
+
+  & .cal-feed-note {
+    margin: 0;
+    color: var(--aina-ink-muted);
+    font-size: 12px;
+  }
+
+  & .cal-feed-table {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin: 0;
+    padding: 6px 0;
+    border: 0;
+    min-inline-size: 0;
+
+    & legend {
+      padding: 0 0 4px;
+      color: var(--aina-ink-muted);
+      font-size: 12px;
+      overflow-wrap: anywhere;
+    }
+  }
+
+  & .cal-feed-end {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+  }
+}
+
+.cal-empty-subscribe {
+  margin-block-start: 16px;
+}

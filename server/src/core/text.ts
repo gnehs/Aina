@@ -318,6 +318,18 @@ const words = {
     needsHttps: '這台 Aina 還沒有 HTTPS 的網址，不能開通知。請管理員把 HTTPS 的網址加進「設定 → 網址和代理」',
     tooMany: (most: number) => `最多 ${most} 台裝置收通知，先移除一台`,
   },
+  calendarFeed: {
+    /** What the subscription of the calendar of all projects is called in a calendar app. */
+    allName: 'Aina 行事曆',
+    untitled: '未命名',
+    actions: {
+      get: '網頁用：自己在一個行事曆上的訂閱網址和要附上的欄位。',
+      open: '網頁用：替自己建立一個行事曆的訂閱網址。有網址的人不用登入就看得到。',
+      replace: '網頁用：換掉訂閱網址，舊的立刻失效。',
+      close: '網頁用：關閉訂閱，網址立刻失效。',
+      column: '網頁用：訂閱的行程要不要附上某個欄位。',
+    },
+  },
   viewLinks: {
     actions: {
       list: '擁有者列出專案裡開著的檢視連結。',

@@ -31,6 +31,7 @@ export type ToolRoute = { name: 'tool'; tool: Tool; projectId: ProjectId; show?:
  * With `at`, the node as that restore point has it, whether or not it is in the tree now.
  * `ask`: came by the address an agent hands out to have that version of an app put live.
  * `show`: came by a notification: the tab of a browser to show, or the agent whose tab it is.
+ * `row`: came by an address that leads to one row of a database, as an event in a subscribed calendar does.
  */
 export type NodeRoute = {
   name: 'node'
@@ -40,6 +41,7 @@ export type NodeRoute = {
   at?: RestorePointId
   ask?: number
   show?: string
+  row?: string
 }
 
 /** A project's file library. `folder` is '' at the top; `fileId` is the file open in the preview. */
@@ -112,6 +114,7 @@ export function parseRoute(path: string, search = ''): Route {
       const at = query.get('at')
       const ask = Number(query.get('ask'))
       const show = query.get('show')
+      const row = query.get('row')
       return {
         name: 'node',
         projectId,
@@ -120,6 +123,7 @@ export function parseRoute(path: string, search = ''): Route {
         ...(at ? { at: at as RestorePointId } : {}),
         ...(Number.isInteger(ask) && ask > 0 ? { ask } : {}),
         ...(show ? { show } : {}),
+        ...(row ? { row } : {}),
       }
     }
     if (parts[2] === 'files') {
@@ -218,6 +222,7 @@ function pathOf(route: Route): string {
         ...(route.at ? { at: route.at } : {}),
         ...(route.ask ? { ask: String(route.ask) } : {}),
         ...(route.show ? { show: route.show } : {}),
+        ...(route.row ? { row: route.row } : {}),
       }).toString()
       return `/p/${encodeURIComponent(route.projectId)}/n/${encodeURIComponent(route.nodeId)}${query && `?${query}`}`
     }

@@ -25,6 +25,7 @@ import { createAppTables } from './apps'
 import { createAutomationTables } from './automation'
 import { createAvatarTable } from './avatars'
 import { projectRows } from './belongings'
+import { createCalendarFeedTable } from './calendar-feeds'
 import { createCalendarHiddenTable } from './calendar-hidden'
 import { failpoint } from './failpoint'
 import { createIdentityTables } from './identities'
@@ -508,6 +509,8 @@ export function createAinaDb(db: Db) {
     sections,
     /** What each person turned off on their calendars (store/calendar-hidden.ts). */
     calendarHidden: createCalendarHiddenTable(db),
+    /** The calendar subscriptions that are on (store/calendar-feeds.ts). */
+    calendarFeeds: createCalendarFeedTable(db),
     /** What each person has seen of their notifications (store/notices.ts). */
     notices: createNoticeTables(db),
     settings: createSettingTables(db),

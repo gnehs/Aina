@@ -1,5 +1,5 @@
 import type { VisitorScope } from './apps'
-import type { NodeId, ProjectId, ViewLinkId } from './ids'
+import type { NodeId, ProjectId, UserId, ViewLinkId } from './ids'
 
 declare const visitorBrand: unique symbol
 type Minted = { readonly [visitorBrand]: true }
@@ -47,4 +47,27 @@ export function mintVisitor<V extends Visitor>(of: Omit<V, typeof visitorBrand>)
 
 export function assertVisitor(visitor: Visitor): void {
   if (!minted.has(visitor)) throw new Error('not a Visitor minted by auth/')
+}
+
+/**
+ * Whoever asked with the secret of a calendar subscription (docs/decisions/88): it stands for one person's
+ * reading of one calendar. It is no Session and no Visitor, so the only thing that takes it is Gate.feed.
+ */
+export type FeedReader = Minted & {
+  readonly kind: 'feed'
+  readonly feedId: string
+  readonly user: UserId
+  /** null: the calendar of all projects. */
+  readonly project: ProjectId | null
+}
+
+/** Reserved for auth/ (layers.ts). */
+export function mintFeedReader(of: Omit<FeedReader, typeof visitorBrand | 'kind'>): FeedReader {
+  const reader = Object.freeze({ kind: 'feed' as const, ...of }) as FeedReader
+  minted.add(reader)
+  return reader
+}
+
+export function assertFeedReader(reader: FeedReader): void {
+  if (!minted.has(reader) || reader.kind !== 'feed') throw new Error('not a FeedReader minted by auth/')
 }

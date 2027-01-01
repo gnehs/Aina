@@ -172,6 +172,13 @@ import {
   writeTablesAction,
 } from './kinds/database/actions'
 import { calendarEvents, listEvents, showOnCalendar } from './kinds/database/calendar'
+import {
+  calendarFeed,
+  closeCalendarFeed,
+  openCalendarFeed,
+  replaceCalendarFeed,
+  setCalendarFeedColumn,
+} from './kinds/database/calendar-feed'
 import { findTable, findView, initDatabase } from './kinds/database/load'
 import { addRowDoc, renameRowDoc } from './kinds/database/row-docs'
 import { listTables, querySql } from './kinds/database/sql'
@@ -420,6 +427,11 @@ export const actions: readonly ActionDef[] = [
   tableRows,
   linkable,
   calendarEvents,
+  calendarFeed,
+  openCalendarFeed,
+  replaceCalendarFeed,
+  closeCalendarFeed,
+  setCalendarFeedColumn,
   listEvents,
   showOnCalendar,
   listFiles,
@@ -771,6 +783,11 @@ export const contracted = {
   'database.rows': tableRows,
   'database.linkable': linkable,
   'calendar.events': calendarEvents,
+  'calendar.feed': calendarFeed,
+  'calendar.feed_open': openCalendarFeed,
+  'calendar.feed_replace': replaceCalendarFeed,
+  'calendar.feed_close': closeCalendarFeed,
+  'calendar.feed_column': setCalendarFeedColumn,
   'calendar.list_events': listEvents,
   'calendar.show': showOnCalendar,
   'files.list': listFiles,

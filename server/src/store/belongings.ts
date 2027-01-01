@@ -7,6 +7,7 @@ import { appNoticeRows } from './app-notices'
 import { appReachRows } from './app-reach'
 import { appRows } from './apps'
 import { automationRows } from './automation'
+import { calendarFeedRows } from './calendar-feeds'
 import { noticeRows } from './notices'
 import type { DataPaths } from './paths'
 import { secretRows } from './secrets'
@@ -35,6 +36,7 @@ export const projectRows: readonly ProjectRows[] = [
   ...automationRows,
   ...secretRows,
   ...viewLinkRows,
+  ...calendarFeedRows,
   ...noticeRows,
   { table: 'browser_log', where: 'project_id = ?' },
   { table: 'agent_access', where: 'project_id = ?' },

@@ -58,6 +58,7 @@ import type { Avatars } from './avatars'
 import type { Backends } from './backends'
 import type { Browser } from './browser'
 import { createCalendarChoices } from './calendar'
+import { createCalendarFeeds } from './calendar-feeds'
 import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import { avatarPath, type FaceBook, type Faces, viewerOf } from './faces'
@@ -347,6 +348,7 @@ export function createServices(deps: ServiceDeps) {
 
   const sections = createSections(aina, gate)
   const calendar = createCalendarChoices(aina, gate)
+  const calendarFeeds = createCalendarFeeds(aina, gate)
 
   const projects = {
     /** A new project as its creator is answered. An agent also gets what to hand its person, and what to do next. */
@@ -1035,6 +1037,7 @@ export function createServices(deps: ServiceDeps) {
       projects,
       sections,
       calendar,
+      calendarFeeds,
       notices,
       usage: deps.usage,
       maps: deps.maps.account,

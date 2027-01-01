@@ -1059,6 +1059,30 @@ export const text: WebWords = {
     emptyAddable: 'テーブルをカレンダーに追加すると、テーブル内の日付がここに表示されます。',
     emptyNone: 'カレンダーに追加できるテーブルがまだありません。日付の列があるデータベースを作ってください。',
     emptyReadOnly: 'このプロジェクトには、カレンダーに追加されたデータベースがまだありません。',
+    subscribe: {
+      button: '購読',
+      title: 'カレンダーを購読',
+      intro:
+        'スマートフォンのカレンダーアプリでこのカレンダーを表示します。URL を知っていれば、ログインせずに閲覧できます。',
+      create: 'URL を作成',
+      apple: 'iPhone、iPad、Mac',
+      addApple: 'iPhone、iPad、Mac に追加',
+      appleAddress: 'iPhone、iPad、Mac 用の URL',
+      other: 'Google カレンダーなど',
+      otherAddress: 'Google カレンダーなど用の URL',
+      copy: 'コピー',
+      googleWhere:
+        'Google カレンダー：パソコン版で「他のカレンダー」の横の + を押し、「URL で追加」を選んで貼り付けます。',
+      refresh: (limit: number) =>
+        `更新の頻度はカレンダーアプリが決めます。Google は数時間かかることがあります。1 年前から 2 年後まで、最大 ${limit.toLocaleString('ja')} 件を含み、超える場合は今日に近いものを優先します。`,
+      columns: 'ほかの列も追加',
+      replace: 'URL を変更',
+      replaceTitle: 'URL を変更しますか？',
+      replaceBody: '古い URL はすぐに無効になります。その URL で購読したカレンダーは追加し直してください。',
+      close: '購読をオフ',
+      closeTitle: '購読をオフにしますか？',
+      closeBody: 'URL はすぐに無効になり、その URL で購読したカレンダーは更新されなくなります。',
+    },
   },
   database: {
     label: 'データの表',

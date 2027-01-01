@@ -45,6 +45,7 @@ import { moveOf } from './moves'
 import { OpenItem, type What } from './OpenItem'
 import { type Mode, recallMode, recallTableAdded, rememberMode, rememberTableAdded } from './prefs'
 import { ShownPanel } from './ShownPanel'
+import { Subscribe } from './Subscribe'
 import { mover, sessionOf, toastOf, undo, undone, useOpenedTables } from './tables'
 import { type Addable, useCalendar } from './useCalendar'
 import { hidden, useHidden } from './useHidden'
@@ -348,6 +349,9 @@ function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: read
             <p>{!writable.has(calendar) ? t.emptyReadOnly : addable ? t.emptyAddable : t.emptyNone}</p>
           )}
           {addable}
+          <div className="cal-empty-subscribe">
+            <Subscribe calendar={calendar} compact={false} />
+          </div>
         </div>
       </div>
     )
@@ -400,6 +404,7 @@ function Calendar({ calendar, projects }: { calendar: CalendarOf; projects: read
             ) : null}
           </ShownPanel>
         ) : null}
+        <Subscribe calendar={calendar} compact={compact} />
         {addButton}
       </div>
       {legend.length > (calendar === null ? 0 : 1) ? (
