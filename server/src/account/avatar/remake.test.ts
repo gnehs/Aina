@@ -1,11 +1,9 @@
 import { expect, test } from 'bun:test'
-import { join } from 'node:path'
 import { crc32, deflateSync } from 'node:zlib'
 import { avatarPolicy } from '../../core/avatar'
 import { Abort } from '../../core/errors'
 import { readPng, writePng } from '../../core/png'
 import { text } from '../../core/text'
-import { tempDir } from '../../testing/tmp'
 import { remakeAvatar } from './remake'
 
 type Color = readonly [number, number, number, number]
@@ -120,8 +118,7 @@ test('the largest picture that is allowed fits in the memory a child may take', 
   idat.write('IDAT', 4, 'latin1')
   idat.set(rows, 8)
   idat.writeUInt32BE(crc32(idat.subarray(4, 8 + rows.length)), 8 + rows.length)
-  const path = join(tempDir('avatar'), 'large.png')
-  await Bun.write(path, Buffer.concat([small.subarray(0, 33), idat, small.subarray(-12)]))
-  const webp = await remakeAvatar('usr_test', { path })
+  const large = Buffer.concat([small.subarray(0, 33), idat, small.subarray(-12)])
+  const webp = await remakeAvatar('usr_test', { base64: large.toString('base64') })
   expect(webp.length).toBeLessThan(avatarPolicy.maxStoredBytes)
 })

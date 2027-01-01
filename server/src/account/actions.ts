@@ -2,16 +2,13 @@ import { defineAction } from '../actions/define'
 import { avatarPolicy } from '../core/avatar'
 import type { PersonaId } from '../core/ids'
 import { languages } from '../core/languages'
-import { Picture } from '../core/picture'
 import {
   AgentNameSchema,
   DisplayNameSchema,
-  FileIdSchema,
   LoginIdSchema,
   NewPasswordSchema,
   PasskeyIdSchema,
   PasswordSchema,
-  ProjectIdSchema,
   TimeZoneSchema,
   z,
 } from '../core/schema'
@@ -151,7 +148,7 @@ export const setAgentAvatar = defineAction({
   mutates: true,
   availableTo: (actor) => actor.kind === 'agent',
   input: z.object({
-    image: z.union([z.object({ projectId: ProjectIdSchema, fileId: FileIdSchema }), z.literal('upload'), z.null()]),
+    image: z.literal('upload').nullable(),
     focus: focus.optional(),
   }),
   example: { image: 'upload', focus: { x: 0.5, y: 0.3, zoom: 1.5 } },
@@ -162,12 +159,8 @@ export const setAgentAvatar = defineAction({
       ctx.services.avatars.remove(ctx.session, persona)
       return {}
     }
-    if (input.image === 'upload') {
-      const link = ctx.services.avatars.uploadLink(ctx.session, persona, input.focus)
-      return { ...link, note: text.avatars.uploadNote }
-    }
-    const webp = await ctx.services.avatars.setFromFile(ctx.session, input.image, persona, input.focus)
-    return { picture: new Picture('image/webp', webp) }
+    const link = ctx.services.avatars.uploadLink(ctx.session, persona, input.focus)
+    return { ...link, note: text.avatars.uploadNote }
   },
 })
 

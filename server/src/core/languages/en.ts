@@ -454,10 +454,10 @@ const words = {
     full: (max: number) =>
       `At most ${count(max, 'agent')} can be registered on one connection. Ask your user to remove unused ones under Settings → Agents`,
     next: (name: string) =>
-      `From now on, include as: "${name}" with every write. You can set your own avatar with set_avatar and as`,
+      `From now on, include as: "${name}" with every write. If this name has no avatar yet, set one with set_avatar and the same as. The connection’s own avatar doesn’t count as yours`,
     actions: {
       introduce:
-        'When several agents share this connection (such as several bots on the same platform), register your own name so people can tell who did what. Registering the same name again is fine. You don’t need this if you’re the only one using the connection',
+        'When several agents share this connection (such as several bots on the same platform), register your own name so people can tell who did what. Registering the same name again is fine. Don’t register if you’re the only one using the connection, even in several conversations: once the first name is registered, every write needs as, and the connection’s own avatar can’t be changed',
       remove: 'Remove an agent registered on a connection',
       removeAvatar: 'Remove the avatar of an agent registered on a connection',
       whoami:
@@ -466,7 +466,7 @@ const words = {
   },
   avatars: {
     uploadNote:
-      'Send the image file as it is to url with PUT. An ok response means the avatar has changed. The URL itself is a secret that works once, so don’t print it or write it to a log. Afterwards, use whoami with your name to see the image',
+      'The avatar hasn’t changed yet. Send the image file as it is to url with PUT. It has changed only when the response has ok: true. The URL itself is a secret that works once, so don’t print it or write it to a log. Afterwards, use whoami with your name to see the image',
     uploaded: 'The avatar has changed. Use whoami with your name to see it',
     superseded:
       'This image wasn’t saved: before it was processed, the avatar was changed again or removed, or a new upload URL was requested',
@@ -477,7 +477,7 @@ const words = {
     actions: {
       setOwn: 'Change or remove your own avatar',
       setAgent:
-        'Set your own avatar. Set image to "upload" to get an upload URL that works once, and send a PNG, JPEG or WebP to it as it is with PUT. If the image is already in Files, give { projectId, fileId }. null removes the avatar. By default, the square in the middle is cropped and shown as a circle. If the subject isn’t in the middle, use focus: x and y are where the center of the square is, as fractions of the width and height, and zoom is how many times to enlarge.',
+        'Set your own avatar. Set image to "upload" to get an upload URL that works once, then send a PNG, JPEG or WebP to it as it is with PUT. The avatar changes only after that. Don’t upload the image to a project. null removes the avatar. If you registered a name with introduce, include as to change that name’s avatar. By default, the square in the middle is cropped and shown as a circle. If the subject isn’t in the middle, use focus: x and y are where the center of the square is, as fractions of the width and height, and zoom is how many times to enlarge.',
       removeAgent: 'Remove the avatar of one of your agents',
     },
     unreadable: {
@@ -1549,9 +1549,11 @@ For anything that looks like a table, consider a database first. If entries will
 
 You can also run terminal commands, use a browser, call external URLs on a schedule or when a notification arrives, and run automations of apps. Only what’s in your list of tools is available.
 
-First use list_projects and get_project to see if the contents already exist. If so, change the original. The first time you work in Aina, read work-in-aina with read_skill. Before making an app, read build-app. You can set your own avatar with set_avatar.
+First use list_projects and get_project to see if the contents already exist. If so, change the original. The first time you work in Aina, read work-in-aina with read_skill. Before making an app, read build-app.
 
-When several agents share this connection (such as several bots on the same platform), register the name the user usually calls you with introduce before writing, then include as with every write. Include as with set_avatar too, so that it’s your avatar that changes. You don’t need this if you’re the only one.`,
+When several agents share this connection (such as several bots on the same platform), register the name the user usually calls you with introduce before writing, then include as with every write. Don’t register if you’re the only one, even in several conversations.
+
+You can have an avatar of your own. Get an upload URL with set_avatar, then PUT the image to it. The avatar changes only after that. Don’t upload the image to a project. If you registered a name, include as so that it’s your avatar that changes. work-in-aina has the steps.`,
     actions: {
       read: 'Read Aina’s instructions: making apps, reading and writing data, screens, debugging, and how to work in Aina. Read build-app before making an app. skill is the name, and without it all of them are listed. file is an attached file that the text links to.',
     },

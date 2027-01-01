@@ -102,7 +102,7 @@
     "": "bc2bcb57.4d5be6d0"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "ca5e6cb2.fd285c66"
+    "": "6b32a960.28e3f82c"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "a403839f.fcc22bff"
@@ -162,7 +162,7 @@
     "": "bc2bcb57.0e378367"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "ca5e6cb2.6a72f079"
+    "": "6b32a960.53f7ee20"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "a403839f.94ae7232"
@@ -180,10 +180,10 @@
     "": "5b151d1a.b838918d"
   },
   "server/src/core/languages/connect.en.ts": {
-    "": "837997b6.3b7d88e8"
+    "": "bf84f0de.6aa08fa0"
   },
   "server/src/core/languages/connect.ja.ts": {
-    "": "837997b6.69eb4db0"
+    "": "bf84f0de.b711c944"
   },
   "server/src/core/languages/en.ts": {
     "": "e26c822e.59ef9ce4",
@@ -229,8 +229,8 @@
     "text.automation.actions": "830fae83.dac7f05a",
     "text.automation.input.problems": "76ef1cc7.b762433a",
     "text.automation.problems": "bdbc8c16.b97b87da",
-    "text.avatars": "ff82e551.49b20950",
-    "text.avatars.actions": "62caeed1.1778c804",
+    "text.avatars": "f272e95b.3bd3dc34",
+    "text.avatars.actions": "23dea63c.317a8f37",
     "text.avatars.unreadable": "40ec1f71.9ad72062",
     "text.browser": "fc1a6e6d.9bcc4c9b",
     "text.browser.actions": "1a39473d.ab786f58",
@@ -289,8 +289,8 @@
     "text.mcp": "d51ea776.3e21d381",
     "text.mcp.titles": "75bb04ae.c266dc9f",
     "text.notices.actions": "46132dac.6539dd05",
-    "text.personas": "d3f07426.ea85805a",
-    "text.personas.actions": "9bdd049c.bd7cdc35",
+    "text.personas": "d31f65ec.11a0dc6a",
+    "text.personas.actions": "3edb7c8a.ebdb2813",
     "text.push": "1c616f06.3a63a5d3",
     "text.rules": "dfcb1765.6eaa5b52",
     "text.scim": "bacd6892.0317964f",
@@ -371,7 +371,7 @@
     "text.settings.switches": "4738abfc.730dda21",
     "text.settings.units": "eef3ee1a.98719127",
     "text.settings.warnings": "5d84614c.bd243a6b",
-    "text.skills": "419c4ba7.f2ef9f25",
+    "text.skills": "99eceb11.770cb1e2",
     "text.skills.actions": "800584d8.e5346a5c",
     "text.skills.issues": "ad36f73d.e18528f7",
     "text.starters": "d2148001.4d02c3e8",
@@ -438,8 +438,8 @@
     "text.automation.actions": "830fae83.74b7297f",
     "text.automation.input.problems": "76ef1cc7.edcc71da",
     "text.automation.problems": "bdbc8c16.bea471a3",
-    "text.avatars": "ff82e551.ac0c675c",
-    "text.avatars.actions": "62caeed1.652e27d9",
+    "text.avatars": "f272e95b.9da84b38",
+    "text.avatars.actions": "23dea63c.dd42a168",
     "text.avatars.unreadable": "40ec1f71.e87980fe",
     "text.browser": "fc1a6e6d.34faaaa0",
     "text.browser.actions": "1a39473d.d71c163c",
@@ -498,8 +498,8 @@
     "text.mcp": "d51ea776.4f818f9b",
     "text.mcp.titles": "75bb04ae.b6d60ae1",
     "text.notices.actions": "46132dac.7970024b",
-    "text.personas": "d3f07426.cbd4e68b",
-    "text.personas.actions": "9bdd049c.c3aa90fa",
+    "text.personas": "d31f65ec.52773c6b",
+    "text.personas.actions": "3edb7c8a.80457659",
     "text.push": "1c616f06.6e1a0548",
     "text.rules": "dfcb1765.03ef2f2b",
     "text.scim": "bacd6892.641cb07e",
@@ -580,7 +580,7 @@
     "text.settings.switches": "4738abfc.ce0ceabd",
     "text.settings.units": "eef3ee1a.68f8adf4",
     "text.settings.warnings": "5d84614c.1efc75ab",
-    "text.skills": "419c4ba7.dd56eda2",
+    "text.skills": "99eceb11.2326ff30",
     "text.skills.actions": "800584d8.180622a4",
     "text.skills.issues": "ad36f73d.5ac72c57",
     "text.starters": "d2148001.4e966113",

@@ -395,10 +395,11 @@ const words = {
     required: (names: readonly string[]) =>
       `这条连接下面有好几个 AI 伙伴，写入要用 as 附上你的名字。${registered(names)}。没有你的就先用 introduce 登记`,
     full: (max: number) => `一条连接最多登记 ${max} 个 AI 伙伴。请主人在“设置 → AI 伙伴”移除不用的`,
-    next: (name: string) => `之后每次写入都附 as: "${name}"。可以用 set_avatar 加上 as 设置你自己的头像`,
+    next: (name: string) =>
+      `之后每次写入都附 as: "${name}"。这个名字还没有头像时，用 set_avatar 加上同一个 as 设置。连接自己的头像不会算成你的`,
     actions: {
       introduce:
-        '好几个 AI 伙伴共用这条连接时（例如同一个平台上的多个 bot），登记你自己的名字，人才分得出是谁做的。登记过的名字再登记一次没关系。只有你一个用这条连接时不用',
+        '好几个 AI 伙伴共用这条连接时（例如同一个平台上的多个 bot），登记你自己的名字，人才分得出是谁做的。登记过的名字再登记一次没关系。只有你一个用这条连接时不要登记，开好几个对话也算一个：登记第一个名字之后，每次写入都要附 as，连接自己的头像也换不了',
       remove: '移除一条连接下面的 AI 伙伴',
       removeAvatar: '移除一条连接下面的 AI 伙伴的头像',
       whoami:
@@ -407,7 +408,7 @@ const words = {
   },
   avatars: {
     uploadNote:
-      '用 PUT 把图片文件原样送到 url，响应 ok 就换好了。网址本身就是密钥，只能用一次，不要打印出来或写进记录。之后用 whoami 加上你的名字看图',
+      '头像还没换。用 PUT 把图片文件原样送到 url，响应的 ok 是 true 才算换好。网址本身就是密钥，只能用一次，不要打印出来或写进记录。之后用 whoami 加上你的名字看图',
     uploaded: '头像换好了。用 whoami 加上你的名字可以看图',
     superseded: '这张没有存：在它处理完之前，头像又换过、移除或要了新的上传网址',
     uploadBusy: '同时在传的图太多，这张没有收，网址也已经作废。等一下再用 set_avatar 重新拿网址',
@@ -415,7 +416,7 @@ const words = {
     actions: {
       setOwn: '换掉或移除自己的头像',
       setAgent:
-        '设置你自己的头像。image 给 "upload" 拿一次性的上传网址，用 PUT 把一张 PNG、JPEG 或 WebP 原样送上去就换好；图已经在文件库里就给 { projectId, fileId }；null 是移除。默认裁正中间的正方形，显示成圆形；主体不在中间时用 focus：x、y 是正方形中心在宽高的几分之几，zoom 是放大几倍。',
+        '设置你自己的头像。image 给 "upload" 拿一次性的上传网址，再用 PUT 把一张 PNG、JPEG 或 WebP 原样送上去才算换好，不要把图传进项目；null 是移除。用 introduce 登记过名字就附 as，换的是那个名字的头像。默认裁正中间的正方形，显示成圆形；主体不在中间时用 focus：x、y 是正方形中心在宽高的几分之几，zoom 是放大几倍。',
       removeAgent: '移除自己的 AI 伙伴的头像',
     },
     unreadable: {
@@ -1338,9 +1339,11 @@ const words = {
 
 也可以跑终端命令、操作浏览器、设置定时或收到通知时调用外部网址、运行 APP 的自动化。工具列表里有的才能用。
 
-先用 list_projects 和 get_project 看有没有现成的内容，有就改原本那一份。第一次在 Aina 做事，用 read_skill 读 work-in-aina。要做 APP，先读 build-app。你可以用 set_avatar 设置自己的头像。
+先用 list_projects 和 get_project 看有没有现成的内容，有就改原本那一份。第一次在 Aina 做事，用 read_skill 读 work-in-aina。要做 APP，先读 build-app。
 
-好几个 AI 伙伴共用这条连接时（例如同一个平台上的多个 bot），写入前先用 introduce 登记用户平常叫你的名字，之后每次写入都附 as。set_avatar 也附 as，换的才是你的。只有你一个时不用。`,
+好几个 AI 伙伴共用这条连接时（例如同一个平台上的多个 bot），写入前先用 introduce 登记用户平常叫你的名字，之后每次写入都附 as。只有你一个时不要登记，开好几个对话也算一个。
+
+你可以有自己的头像。用 set_avatar 拿上传网址，再把图 PUT 上去才算换好，不要把图传进项目。登记过名字就附 as，换的才是你的。做法在 work-in-aina。`,
     actions: {
       read: '读 Aina 的做法说明：做 APP、读写数据、画面、调试，以及怎么在 Aina 做事。做 APP 之前先读 build-app。skill 是名称，不给就列出全部；file 是那一份正文连到的附件。',
     },

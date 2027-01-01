@@ -34,12 +34,17 @@ async function setup(options: Parameters<typeof createWorld>[1] = {}) {
   const agent = w.agent(ann, 'Rakazo')
   const session = w.agentSession(agent)
   const seenAs = (who: TestUser) => filesClient(w, who, project).request
-  const upload = (content: Uint8Array) => filesClient(w, ann, project).upload('頭貼.png', content)
-  const setAgents = async (color: [number, number, number]) => {
-    const { id: fileId } = await upload(plain(...color))
-    await w.ok(session, 'account.set_agent_avatar', { image: { projectId: project, fileId }, reason: '換頭貼' })
+  /** No cookie, no Origin, no token: what curl sends. */
+  const put = async (url: string, body: Uint8Array | ReadableStream<Uint8Array>) => {
+    const res = await w.aina.http().request(url, { method: 'PUT', body })
+    return { status: res.status, body: await res.text() }
   }
-  return { w, ann, ming, stranger, project, agent, session, seenAs, upload, setAgents }
+  const setAgents = async (color: [number, number, number]) => {
+    const asked = { image: 'upload', reason: '換頭貼' }
+    const { url } = await w.ok<{ url: string }>(session, 'account.set_agent_avatar', asked)
+    expect((await put(url, plain(...color))).status).toBe(200)
+  }
+  return { w, ann, ming, stranger, project, agent, session, seenAs, put, setAgents }
 }
 
 test('a person sets a picture, which is kept as a new WebP that no page can run', async () => {
@@ -154,7 +159,7 @@ test('a picture comes with every name a person is shown, and with none an agent 
 })
 
 test('an agent changes its own picture with one tool and reaches no other', async () => {
-  const { w, ann, ming, project, agent, session, upload, setAgents } = await setup()
+  const { w, ann, ming, project, agent, session, setAgents } = await setup()
   await setOwn(w, ann, cropped())
   const mine = await own(w, ann)
   const mcp = await w.mcp(session)
@@ -165,16 +170,12 @@ test('an agent changes its own picture with one tool and reaches no other', asyn
   expect(await w.invoke(session, 'account.set_avatar', { image: null, reason: '試' })).toMatchObject({ ok: false })
   expect(await own(w, ann)).toBe(mine)
 
-  // A file it cannot reach is the same as none.
-  const elsewhere = await w.createProject(ming, '小明的')
-  const { id: fileId } = await filesClient(w, ming, elsewhere).upload('a.png', plain(1, 2, 3))
-  const set = (image: unknown) => w.invoke(session, 'account.set_agent_avatar', { image, reason: '換頭貼' })
-  const hidden = await set({ projectId: elsewhere, fileId })
-  expect(hidden).toMatchObject({ ok: false, error: { code: 'not_found' } })
-  expect(await set({ projectId: w.unknownProjectId(), fileId })).toEqual(hidden)
-  const page = await upload(Buffer.from('<!doctype html><script>1</script>'))
-  expect(await set({ projectId: project, fileId: page.id })).toMatchObject({
-    error: { message: text.avatars.unreadable.format },
+  // A picture in a project is no source for one, so there is no reason to put it there.
+  const { id: fileId } = await filesClient(w, ann, project).upload('a.png', plain(1, 2, 3))
+  const fromProject = { image: { projectId: project, fileId }, reason: '換頭貼' }
+  expect(await w.invoke(session, 'account.set_agent_avatar', fromProject)).toMatchObject({
+    ok: false,
+    error: { code: 'invalid', issues: [{ path: 'image' }] },
   })
 
   // Its person takes it away; someone else in the project cannot.
@@ -229,18 +230,13 @@ async function sharedConnection(options: Parameters<typeof createWorld>[1] = {})
         reason: '換頭貼',
       })
     ).url
-  /** No cookie, no Origin, no token: what curl sends. */
-  const put = async (url: string, body: Uint8Array | ReadableStream<Uint8Array>) => {
-    const res = await s.w.aina.http().request(url, { method: 'PUT', body })
-    return { status: res.status, body: await res.text() }
-  }
   const hashes = () => {
     const rows = s.w.aina.aina.db.all<{ id: string; hash: string }>(
       'SELECT coalesce(user_id, agent_id, persona_id) AS id, hash FROM avatars ORDER BY id',
     )
     return Object.fromEntries(rows.map((r) => [r.id, r.hash]))
   }
-  return { ...s, bookkeeper, traveller, link, put, hashes }
+  return { ...s, bookkeeper, traveller, link, hashes }
 }
 
 test('a one-time address takes one picture, for whoever asked for it, into no project', async () => {
@@ -323,7 +319,7 @@ test('pictures sent to such addresses are counted like any other change of avata
 })
 
 test('a picture still on its way does not replace a newer one, or bring back one taken away', async () => {
-  const { w, ann, agent, session, project, bookkeeper, traveller, link, put, hashes, upload } = await sharedConnection()
+  const { w, ann, agent, session, bookkeeper, traveller, link, put, hashes } = await sharedConnection()
   /** Sends a picture to the address, doing `meanwhile` before the picture has arrived. */
   const slowly = (url: string, meanwhile: () => Promise<unknown>) =>
     put(
@@ -341,14 +337,6 @@ test('a picture still on its way does not replace a newer one, or bring back one
   }
   const first = await slowly(await link('記帳絲揪'), newer)
   expect([first.status, first.body]).toEqual([409, expect.stringContaining(text.avatars.superseded)])
-
-  const { id: fileId } = await upload(plain(200, 0, 0))
-  const kept = hashes()
-  const library = await slowly(await link('記帳絲揪'), () =>
-    w.ok(session, 'account.set_agent_avatar', { image: { projectId: project, fileId }, as: '記帳絲揪', reason: '換' }),
-  )
-  expect(library.status).toBe(409)
-  expect(hashes()[bookkeeper]).not.toBe(kept[bookkeeper])
 
   // Its person takes it away while the next is on its way, and so does the agent itself.
   const byPerson = await slowly(await link('記帳絲揪'), () =>
@@ -408,17 +396,19 @@ test('a picture that never arrives whole changes nothing and is answered, not th
   w.close()
 })
 
-test('set_avatar shows what it saved, cropped where the focus says', async () => {
-  const { w, session, upload, project } = await setup()
+test('whoami shows what was saved, cropped where the focus says', async () => {
+  const { w, session, put } = await setup()
   // Twice as wide as high, red on the left fifth and blue elsewhere.
   const rgba = new Uint8Array(400 * 400 * 4).map(
     (_, i) => ((i >> 2) % 400 < 80 ? [255, 0, 0, 255] : [0, 0, 255, 255])[i % 4] ?? 0,
   )
   const wide = await new Bun.Image(writePng(400, rgba)).resize(400, 200).png().bytes()
-  const { id: fileId } = await upload(wide)
   const mcp = await w.mcp(session)
   const red = async (focus?: object) => {
-    const r = await mcp.call('set_avatar', { image: { projectId: project, fileId }, focus, reason: '換頭貼' })
+    const asked = await mcp.call('set_avatar', { image: 'upload', focus, reason: '換頭貼' })
+    const { value } = JSON.parse(asked.text) as { value: { url: string } }
+    expect((await put(value.url, new Uint8Array(wide))).status).toBe(200)
+    const r = await mcp.call('whoami', { name: 'Rakazo' })
     const [picture] = r.images
     if (!picture) return expect.unreachable(r.text)
     const png = readPng(await new Bun.Image(Buffer.from(picture.data, 'base64')).png().bytes())
@@ -428,14 +418,6 @@ test('set_avatar shows what it saved, cropped where the focus says', async () =>
   expect(await red()).toBe(false)
   // Past the edge it rests against it, leaving nothing blank.
   expect(await red({ x: 0, y: 0 })).toBe(true)
-  // A one-time address keeps the focus it was asked with.
-  expect(await red()).toBe(false)
-  const asked = await mcp.call('set_avatar', { image: 'upload', focus: { x: 0 }, reason: '換頭貼' })
-  const { value } = JSON.parse(asked.text) as { value: { url: string } }
-  await w.aina.http().request(value.url, { method: 'PUT', body: new Uint8Array(wide) })
-  const [now] = (await mcp.call('whoami', { name: 'Rakazo' })).images
-  const png = readPng(await new Bun.Image(Buffer.from(now?.data ?? '', 'base64')).png().bytes())
-  expect(png.data[(128 * 256 + 4) * png.channels]).toBeGreaterThan(200)
   // A part that is misspelt is refused rather than passed over.
   expect((await mcp.call('set_avatar', { image: 'upload', focus: { z: 1 }, reason: '換頭貼' })).isError).toBe(true)
   await mcp.close()

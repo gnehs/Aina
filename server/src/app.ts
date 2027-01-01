@@ -480,7 +480,6 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
   })
   const avatars = createAvatars({
     aina,
-    files: files.web,
     remake: remakeAvatar,
     tooSoon(id, personasOf) {
       const all = personasOf ? [{ kind: 'personaAvatars' as const, id: personasOf }] : []

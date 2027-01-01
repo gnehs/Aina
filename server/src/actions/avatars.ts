@@ -3,18 +3,15 @@ import { type Grantee, granteeOf, principalOf, type Session } from '../core/acto
 import { avatarPolicy, type Focus } from '../core/avatar'
 import { fail } from '../core/errors'
 import { createRoom } from '../core/flow'
-import type { AgentId, FileId, PersonaId, ProjectId } from '../core/ids'
+import type { AgentId, PersonaId } from '../core/ids'
 import { text } from '../core/text'
 import { isPast } from '../core/time'
 import type { AinaDb } from '../store/aina-db'
 import type { AvatarOf } from '../store/avatars'
 import { viewerOf } from './faces'
-import type { Files } from './files'
 
-/** Bytes nobody has looked at: what a page cropped, or a file in a project's library. */
-export type AvatarSource = ({ readonly base64: string } | { readonly path: string }) & {
-  readonly focus?: Focus | undefined
-}
+/** Bytes nobody has looked at: what a page cropped, or what was sent to a one-time address. */
+export type AvatarSource = { readonly base64: string; readonly focus?: Focus | undefined }
 
 /** A one-time address, as it waits to be used. */
 type Link = {
@@ -32,7 +29,6 @@ const idOf = (of: AvatarOf) => Object.values(of)[0] as string
 
 export type AvatarDeps = {
   readonly aina: AinaDb
-  readonly files: Pick<Files['web'], 'serve'>
   /** Makes the avatar out of a picture, in a child process. Refuses rather than give back what it was given. */
   readonly remake: (owner: string, source: AvatarSource) => Promise<Uint8Array>
   /**
@@ -50,7 +46,7 @@ export type AvatarDeps = {
  * The avatar each person, agent and persona has (docs/decisions/42, 44). Everyone changes their own and no
  * other. `persona` is one of the calling agent's, as invoke found it by name.
  */
-export function createAvatars({ aina, files, remake, tooSoon, now, siteUrl, resume }: AvatarDeps) {
+export function createAvatars({ aina, remake, tooSoon, now, siteUrl, resume }: AvatarDeps) {
   /**
    * By the hash of their secret, one for each whose picture it is, so there are never more than there are
    * people and AI partners. They do not outlive this process.
@@ -75,7 +71,7 @@ export function createAvatars({ aina, files, remake, tooSoon, now, siteUrl, resu
     find: () => AvatarSource | Promise<AvatarSource>,
     claim: (of: AvatarOf) => () => boolean,
     still: () => boolean = () => true,
-  ): Promise<Uint8Array> {
+  ): Promise<void> {
     const of = own(session, persona)
     const wait =
       'persona' in of
@@ -88,7 +84,6 @@ export function createAvatars({ aina, files, remake, tooSoon, now, siteUrl, resu
     if (!still() || !there(of)) fail.notFound()
     if (!latest()) fail.notAllowed(text.avatars.superseded)
     aina.avatars.set(of, { hash: hashOf(webp), webp, at: now().toISOString() })
-    return webp
   }
 
   const there = (of: AvatarOf) => {
@@ -115,23 +110,6 @@ export function createAvatars({ aina, files, remake, tooSoon, now, siteUrl, resu
         () => ({ base64 }),
         () => () => true,
       )
-    },
-
-    /** From a library the caller can read. A file it cannot see and one that is not there are the same. */
-    setFromFile(
-      session: Session,
-      at: { projectId: ProjectId; fileId: FileId },
-      persona: PersonaId | null,
-      focus?: Focus,
-    ): Promise<Uint8Array> {
-      const find = () => {
-        const file = files.serve(session, at.projectId, at.fileId, null) ?? fail.notFound()
-        if (file.size > avatarPolicy.maxFileBytes) {
-          fail.notAllowed(text.avatars.unreadable.heavy(avatarPolicy.maxFileBytes))
-        }
-        return { path: file.path, focus }
-      }
-      return set(session, persona, find, aina.avatars.claim)
     },
 
     /**

@@ -112,11 +112,10 @@ try {
     const mcp = await connect(`${BASE}/mcp`, await token('Rakazo'))
     for (const name of bots) must(await tool(mcp, 'introduce', { name, reason: '讓主人分得出是誰' }))
 
-    const input = { projectId, name: 'face.png', reason: '上傳頭貼', as: '絲揪' }
-    const { url } = must(await tool<{ url: string }>(mcp, 'create_upload_url', input))
+    const input = { image: 'upload', reason: '讓人認得出我', as: '絲揪' }
+    const { url } = must(await tool<{ url: string }>(mcp, 'set_avatar', input))
     const sent = await fetch(url, { method: 'PUT', body: new Uint8Array(await face(page)) })
-    const { value } = (await sent.json()) as { value: { id: string } }
-    must(await tool(mcp, 'set_avatar', { image: { projectId, fileId: value.id }, reason: '讓人認得出我', as: '絲揪' }))
+    assert(sent.ok, `the picture was refused: ${await sent.text()}`)
 
     for (const [as, title, reason] of [
       ['旅行絲揪', '行程', '開一份行程'],

@@ -60,7 +60,7 @@ Claude Code, in the user’s own settings, so that it works in every project:`,
   clean: `If the response lists projects, you’re connected. Once you’re sure the token is saved in the settings, delete the temporary files:`,
   after: `## After you connect
 
-Tell the user that you’re connected, and whether they have to restart the tool for it to load Aina’s MCP tools. From now on, use the MCP tools for everything. When you write, include \`reason\`, one sentence on why you’re making the change. If you want an avatar of your own, set it with \`set_avatar\`. If several agents share this connection, register your name with \`introduce\`, as the last paragraph below says.
+Tell the user that you’re connected, and whether they have to restart the tool for it to load Aina’s MCP tools. From now on, use the MCP tools for everything. When you write, include \`reason\`, one sentence on why you’re making the change. For registering a name and setting an avatar, follow the last two paragraphs below.
 
 The user can set a project to “Read-only” or “Private”. In \`list_projects\`, you can only read projects whose \`role\` is \`view\`. Private ones aren’t listed.
 

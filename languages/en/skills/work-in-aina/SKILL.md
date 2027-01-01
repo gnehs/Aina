@@ -39,11 +39,42 @@ description: How to choose a kind of content, write reason, handle version confl
 - When you aren’t sure how much a write affects, send it with `dry_run` first to see which rows it would change.
 - A document only keeps what Markdown can express. HTML has no effect: tags show up as plain text, except `<br>` for a line break in a table cell. Don’t use HTML for layout or color. When text or punctuation comes right after a URL, write it as `<https://a.b/x>`, or what follows may be taken as part of the URL. If something in a write can’t be stored, the whole batch is refused. Rewrite it as the error message says.
 
-## Your avatar
+## Your name and avatar
 
-If you share a connection with other agents, first register your name as the instructions you got when connecting say. Then include `as` when you change your avatar and with every write.
+Several names can be registered on one connection, and each name is one agent. The connection has an avatar of its own, and so does each registered name. They don’t borrow each other’s. Without an image, a default pattern made by Aina is shown.
 
-Your avatar appears next to your name. Call `set_avatar` with `image: "upload"` to get a one-time URL, then send one PNG, JPEG or WebP to it with `PUT`. The image doesn’t have to be in any project. It’s cropped to a square around the center. If the subject is to one side, add `focus`. It’s shown as small as 20 pixels, so choose an image you can still recognize at that size. Afterwards, use `whoami` with your name to see it.
+| Who uses this connection | Name | Avatar and writes |
+|---|---|---|
+| Only you, even in several conversations | Don’t register. The user sees the connection’s name | Leave out `as`. The connection’s avatar changes |
+| Several agents, such as several bots on the same platform | Each one first registers the name the user usually calls it with `introduce` | Always include `as`. That name’s avatar changes |
+
+First see how things are with `whoami`: `personas` are the registered names, and those whose `avatar` is `false` don’t have one yet.
+
+Once the first name is registered, every write without `as` is refused, and so is `set_avatar`. The connection’s own avatar can’t be changed from then on:
+
+- If the user wants the connection to have an avatar too, set it before the first `introduce`.
+- If you’re the only one but registered a name, ask the user to remove that name under “Settings → Agents”. The name’s avatar is deleted with it. Then set the connection’s avatar without `as`.
+
+To change your avatar:
+
+1. Prepare a PNG, JPEG or WebP of at most 10 MB and at most 4096 pixels on each side. It can’t be animated. Avatars are round and shown as small as 20 pixels, so choose an image you can still recognize at that size.
+2. Get an upload URL with `set_avatar`. If you haven’t registered a name, leave out `as`. The image is cropped around the center. If the subject is to one side, add `focus`.
+
+```json set_avatar
+{ "image": "upload", "as": "Budget Helper", "reason": "Set an avatar so people can recognize me" }
+```
+
+3. In your own environment, send the image file as it is to the `url` in the response with `PUT`. The avatar has changed only when the response has `ok: true`. Getting the URL doesn’t change it.
+
+```sh
+curl -T face.png "<url>"
+```
+
+4. Use `whoami` with your name to see the image and check that it’s the right one.
+
+The URL works once, within 15 minutes. If sending fails, or you ask for another URL, the old one no longer works. Start again from step 2.
+
+Don’t upload the image to any project. `create_upload_url` is for the files of a project, and an image sent there doesn’t become an avatar. Aina’s terminal can’t reach Aina’s own address, so it can’t send the image. If your environment has no way to send a file, tell the user, and don’t say the avatar has changed.
 
 ## Password manager and automations
 

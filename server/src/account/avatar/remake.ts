@@ -18,7 +18,7 @@ const child = isolate<AvatarJobs>({
 
 /** The avatar made of `source`, as WebP. `owner`: whose turn it takes among everyone's jobs. */
 export async function remakeAvatar(owner: string, source: Source): Promise<Uint8Array> {
-  const r = await child.run('remake', owner, source, 'path' in source ? { read: [source.path] } : {})
+  const r = await child.run('remake', owner, source)
   const { unreadable } = text.avatars
   if (!r.ok) {
     if (r.why === 'unconfined') return fail.notAllowed(text.isolate.off)

@@ -152,19 +152,27 @@ test('nobody else sees, uses or removes my personas', async () => {
 })
 
 const colour = (w: World) => w.aina.aina.db.all<{ hash: string }>('SELECT hash FROM avatars')
+/** Asks for a one-time address and sends the picture there. */
+async function send(w: World, session: Session, picture: Uint8Array, who: object) {
+  const asked = { image: 'upload', reason, ...who }
+  const { url } = await w.ok<{ url: string }>(session, 'account.set_agent_avatar', asked)
+  const res = await w.aina.http().request(url, { method: 'PUT', body: new Uint8Array(picture) })
+  return { status: res.status, body: await res.text() }
+}
 const square = writePng(256, new Uint8Array(256 * 256 * 4).fill(200))
 
 test('each persona has its own picture, which goes with the connection', async () => {
   const { w, ann, project, agent, session, introduce, add, changes, listed } = await setup()
   const files = filesClient(w, ann, project)
-  const { id: fileId } = await files.upload('頭貼.png', square)
-  const set = (who: object) =>
-    w.invoke(session, 'account.set_agent_avatar', { image: { projectId: project, fileId }, reason, ...who })
-  expect(await set({})).toMatchObject({ ok: true })
+  const set = async (who: object) => (await send(w, session, square, who)).status
+  expect(await set({})).toBe(200)
   const own = w.aina.aina.avatars.seenBy(ann.id).get(agent.id)
   await introduce('絲揪')
   await introduce('記帳絲揪')
-  expect(await set({ as: '絲揪' })).toMatchObject({ ok: true })
+  // From the first name on, the connection's own is out of reach: the guides say to set it before.
+  const unnamed = await w.invoke(session, 'account.set_agent_avatar', { image: 'upload', reason })
+  expect(unnamed).toMatchObject({ ok: false, error: { code: 'invalid', issues: [{ path: 'as' }] } })
+  expect(await set({ as: '絲揪' })).toBe(200)
   expect(w.aina.aina.avatars.seenBy(ann.id).get(agent.id)).toBe(own)
   expect(colour(w)).toHaveLength(2)
 
@@ -188,19 +196,27 @@ test('each persona has its own picture, which goes with the connection', async (
   w.close()
 })
 
+test('the connection’s own picture can be set again once no name is left', async () => {
+  const { w, ann, agent, session, introduce } = await setup()
+  const { id: personaId } = await introduce('Rakazo')
+  await w.ok(ann.session, 'agents.remove_persona', { personaId })
+  expect((await send(w, session, square, {})).status).toBe(200)
+  expect([...w.aina.aina.avatars.seenBy(ann.id).keys()]).toEqual([agent.id])
+  w.close()
+})
+
 test('new names are no way past the limit on changing pictures', async () => {
   const { w, session, introduce } = await setup()
-  const nothing = { projectId: w.unknownProjectId(), fileId: `fl_${'0'.repeat(26)}` }
+  const nothing = new Uint8Array(1)
   const tries: string[] = []
   for (let i = 0; i < 7; i++) {
     await introduce(`${i}`)
     for (let n = 0; n < 10; n++) {
-      const r = await w.invoke(session, 'account.set_agent_avatar', { image: nothing, as: `${i}`, reason })
-      if (!r.ok) tries.push(r.error.code)
+      tries.push((await send(w, session, nothing, { as: `${i}` })).body)
     }
   }
-  expect(tries.filter((c) => c === 'not_found')).toHaveLength(60)
-  expect(tries.filter((c) => c === 'not_allowed')).toHaveLength(10)
+  const unreadable = tries.filter((t) => t.includes(text.avatars.unreadable.format))
+  expect([unreadable.length, tries.length]).toEqual([60, 70])
   w.close()
 })
 
