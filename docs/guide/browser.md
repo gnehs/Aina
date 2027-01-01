@@ -14,6 +14,12 @@ A new tab shows up to 8 sites under the search box: the ones you added first, th
 
 Only pages you open in your own tabs are kept, not what agents do, up to 2,000 pages and 90 days. Each project has its own, and only you can see it. “Clear browsing data” deletes it too.
 
+<a id="pdf"></a>
+
+## Saving documents as PDF
+
+The browser service also makes PDFs. With it on, “Export…” on a document offers PDF, and AI agents get it from `export_node` and `save_export`. Without it, the choice isn’t there and the dialog says why. Each PDF is printed by a separate Chromium with an empty profile, which holds none of your logins, can’t reach any network, and is closed and deleted when the PDF is done. The “Can use the browser” switches have no say, because no website is opened.
+
 <a id="用-compose-啟動"></a>
 
 ## Starting it with Compose

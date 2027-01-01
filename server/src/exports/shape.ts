@@ -3,16 +3,35 @@
  * content in chunks, so neither side ever holds one huge string. The child hands the finished file back
  * piece by piece (isolate/files.ts) and answers only with what did not fit.
  */
+import type { Language } from '../core/languages'
 import type { Lost } from '../imports/shape'
 import type { Column } from '../kinds/database/model'
 import type { DocBlock } from '../kinds/doc/blocks'
 
 export type { Lost }
 
-export const exportFormats = ['xlsx', 'csv', 'docx', 'md'] as const
+export const exportFormats = ['xlsx', 'csv', 'docx', 'md', 'pdf'] as const
 export type ExportFormat = (typeof exportFormats)[number]
 
-export type ImageSource = { readonly path: string; readonly name: string; readonly mime: string }
+export type ImageSource = {
+  readonly path: string
+  readonly name: string
+  readonly mime: string
+  readonly size: number
+  /** For a PDF: the picture the page asks for as `/p/<number>`. Absent: it cannot be shown. */
+  readonly number?: number
+}
+
+export type PrintFamily = 'tc' | 'sc' | 'jp'
+/** Which fonts draw a PDF in each language, the first one first (docs/decisions/87). */
+export const printOrder: Readonly<Record<Language, readonly PrintFamily[]>> = {
+  'zh-TW': ['tc', 'jp', 'sc'],
+  'zh-CN': ['sc', 'tc', 'jp'],
+  ja: ['jp', 'tc', 'sc'],
+  en: ['tc', 'jp', 'sc'],
+}
+/** One piece of one of them: a file, and the characters it draws (`unicode-range`). */
+export type PrintFace = { readonly family: PrintFamily; readonly weight: 400 | 700; readonly range: string }
 
 export type TableHead = {
   readonly name: string
@@ -43,8 +62,18 @@ export type ExportJob = {
   readonly format: ExportFormat
   /** Where Aina is opened, to complete links that only work inside it. */
   readonly siteUrl: string
+  /** Of whoever asked, for the page a PDF is printed from. */
+  readonly language: Language
+  /** For a PDF: the pieces of fonts aina can send to the browser. */
+  readonly faces?: readonly PrintFace[]
 }
-export type ExportResult = { readonly extension: string; readonly mime: string; readonly lost: readonly Lost[] }
+export type ExportResult = {
+  readonly extension: string
+  readonly mime: string
+  readonly lost: readonly Lost[]
+  /** For a PDF: which of `faces` the page asks for, by their place in that list. */
+  readonly fonts?: readonly number[]
+}
 
 export type Spooled = { readonly head: Head; readonly items: Item[] }
 

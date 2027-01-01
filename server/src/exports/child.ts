@@ -5,6 +5,7 @@ import { outputFile, readGiven } from '../isolate/files'
 import { serve } from '../isolate/serve'
 import '../imports/exceljs-later'
 import { writeDocx, writeMarkdown } from './doc'
+import { writePage } from './page'
 import { type ExportJob, type ExportResult, type Item, readSpool, type Spooled } from './shape'
 import { writeTableCsv, writeTableXlsx } from './table'
 
@@ -12,11 +13,18 @@ const mime = {
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   csv: 'text/csv; charset=utf-8',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  pdf: 'application/pdf',
 } as const
 
 const made = (extension: keyof typeof mime, lost: ExportResult['lost']) => ({ extension, mime: mime[extension], lost })
 
-async function write(out: Writable, { head, items }: Spooled, { format, siteUrl }: ExportJob): Promise<ExportResult> {
+function page(out: Writable, title: string, doc: Parameters<typeof writePage>[2], job: ExportJob): ExportResult {
+  const { lost, fonts } = writePage(out, title, doc, job.siteUrl, job.language, job.faces ?? [])
+  return { ...made('pdf', lost), fonts }
+}
+
+async function write(out: Writable, { head, items }: Spooled, job: ExportJob): Promise<ExportResult> {
+  const { format, siteUrl } = job
   switch (head.kind) {
     case 'database': {
       const rows = items as Parameters<typeof writeTableCsv>[2]
@@ -26,6 +34,8 @@ async function write(out: Writable, { head, items }: Spooled, { format, siteUrl 
     }
     case 'doc': {
       const doc = { blocks: items as Extract<Item, { block: unknown }>[], images: head.images, titles: head.titles }
+      // The page, which aina has the browser program print.
+      if (format === 'pdf') return page(out, head.title, doc, job)
       return format === 'docx'
         ? made('docx', await writeDocx(out, head.title, doc, siteUrl))
         : writeMarkdown(out, head.title, doc, siteUrl)

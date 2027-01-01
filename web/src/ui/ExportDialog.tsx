@@ -9,10 +9,10 @@ import { type ExportTarget, setPanel, useExportTarget, usePanel } from './overla
 
 const t = text.exporting
 
-type Format = 'xlsx' | 'csv' | 'docx' | 'md'
+type Format = 'xlsx' | 'csv' | 'docx' | 'md' | 'pdf'
 const formats: Record<ExportTarget['kind'], readonly Format[]> = {
   database: ['xlsx', 'csv'],
-  doc: ['docx', 'md'],
+  doc: ['docx', 'md', 'pdf'],
 }
 
 /** By path, so it goes through whatever serves this page, the development proxy included. */
@@ -55,6 +55,19 @@ function ExportForm({ target }: { target: ExportTarget }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<Made | null>(null)
+  /** Why no PDF can be made now: null when it can, undefined until the server has said. */
+  const [noPdf, setNoPdf] = useState<string | null>()
+
+  useEffect(() => {
+    if (kind !== 'doc') return
+    const stop = new AbortController()
+    api.call('export.pdf_ready', {}, { signal: stop.signal }).then(
+      (read) => setNoPdf(read.why),
+      // Word and Markdown do not wait for it, and PDF is not offered.
+      () => {},
+    )
+    return () => stop.abort()
+  }, [kind])
 
   useEffect(() => {
     if (kind !== 'database') return
@@ -132,12 +145,16 @@ function ExportForm({ target }: { target: ExportTarget }) {
         name="format"
         value={format}
         onChange={setFormat}
-        options={formats[kind].map((f) => ({
-          value: f,
-          label: t.formats[f].name,
-          hint: t.formats[f].hint,
-        }))}
+        options={formats[kind]
+          .filter((f) => f !== 'pdf' || noPdf === null)
+          .map((f) => ({
+            value: f,
+            label: t.formats[f].name,
+            hint: t.formats[f].hint,
+          }))}
       />
+      {/* In the place of the PDF choice, and as tall, so nothing moves when the answer comes. */}
+      {kind === 'doc' && noPdf !== null ? <p className="aina-hint export-no-pdf">{noPdf}</p> : null}
       {tables.length > 1 ? (
         <Field label={t.table}>
           <Select name="table" value={one ?? ''} onChange={(e) => setTable(e.currentTarget.value)}>

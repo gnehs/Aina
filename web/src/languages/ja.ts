@@ -226,6 +226,7 @@ export const text: WebWords = {
       csv: { name: 'CSV（.csv）', hint: '値のみ、1回に1つの表' },
       docx: { name: 'Word（.docx）', hint: '画像はファイルに埋め込み' },
       md: { name: 'Markdown（.md）', hint: '画像があるときは.zipにまとめます' },
+      pdf: { name: 'PDF（.pdf）', hint: 'A4縦。人に送って見てもらうのに向いています' },
     },
     table: 'テーブル',
     allTables: (n: number) => `全${n}テーブル、1つずつシートに`,

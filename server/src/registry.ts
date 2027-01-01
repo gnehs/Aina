@@ -106,7 +106,7 @@ import { appRepoTable, appsTable } from './core/apps'
 import { nodesTable } from './core/nodes'
 import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
-import { runExport, saveExport } from './exports/actions'
+import { pdfReady, runExport, saveExport } from './exports/actions'
 import { listChanges, readChanges, recentChanges, undo } from './history/actions'
 import { importFile, importRows, importSource, importTables, previewImport, previewRows } from './imports/actions'
 import { importsTable } from './imports/tables'
@@ -446,6 +446,7 @@ export const actions: readonly ActionDef[] = [
   importTables,
   importSource,
   runExport,
+  pdfReady,
   saveExport,
   getApp,
   goLive,
@@ -796,6 +797,7 @@ export const contracted = {
   'import.tables': importTables,
   'import.source': importSource,
   'export.run': runExport,
+  'export.pdf_ready': pdfReady,
   'export.save': saveExport,
   'apps.get': getApp,
   'apps.go_live': goLive,

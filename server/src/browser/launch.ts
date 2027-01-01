@@ -195,21 +195,26 @@ function commandOf(pid: number): string {
   return Bun.spawnSync(['ps', '-o', 'command=', '-p', String(pid)]).stdout.toString()
 }
 
-export function launchChromium(exe: string, opts: LaunchOptions): ChildProcess {
-  mkdirSync(join(opts.dir, 'Default'), { recursive: true, mode: 0o700 })
-  clearStaleLock(opts.dir)
-  const prefs = join(opts.dir, 'Default', 'Preferences')
-  if (!existsSync(prefs)) writeFileSync(prefs, JSON.stringify(preferences), { mode: 0o600 })
-  // No environment beyond what Chromium needs: nothing of aina's settings or secrets.
+/** No environment beyond what Chromium needs: nothing of aina's settings or secrets. */
+export function chromiumEnv(timeZone: string | null): Record<string, string> {
   const env: Record<string, string> = {
     // A locale the container does not have counts as none, and a file with a Chinese name can then not be
     // handed to a page. C.UTF-8 is always there; the language comes from LANGUAGE.
     LC_ALL: 'C.UTF-8',
     LANGUAGE: 'zh_TW',
-    TZ: opts.timeZone ?? 'Asia/Taipei',
+    TZ: timeZone ?? 'Asia/Taipei',
   }
   const { PATH, HOME, TMPDIR, XDG_RUNTIME_DIR, FONTCONFIG_PATH, LIBVA_DRIVER_NAME } = process.env
   const passed = { PATH, HOME, TMPDIR, XDG_RUNTIME_DIR, FONTCONFIG_PATH, LIBVA_DRIVER_NAME }
   for (const [name, value] of Object.entries(passed)) if (value) env[name] = value
+  return env
+}
+
+export function launchChromium(exe: string, opts: LaunchOptions): ChildProcess {
+  mkdirSync(join(opts.dir, 'Default'), { recursive: true, mode: 0o700 })
+  clearStaleLock(opts.dir)
+  const prefs = join(opts.dir, 'Default', 'Preferences')
+  if (!existsSync(prefs)) writeFileSync(prefs, JSON.stringify(preferences), { mode: 0o600 })
+  const env = chromiumEnv(opts.timeZone)
   return spawn(exe, chromiumFlags(opts), { stdio: ['ignore', 'ignore', 'pipe', 'pipe', 'pipe'], env })
 }

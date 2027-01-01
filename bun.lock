@@ -50,6 +50,9 @@
         "@fontsource-variable/noto-sans-jp": "6.0.0",
         "@fontsource-variable/noto-sans-sc": "6.0.0",
         "@fontsource-variable/noto-sans-tc": "6.0.0",
+        "@fontsource/noto-sans-jp": "6.0.2",
+        "@fontsource/noto-sans-sc": "6.0.2",
+        "@fontsource/noto-sans-tc": "6.0.2",
         "@hono/bun": "1.0.2",
         "@modelcontextprotocol/sdk": "1.32.3",
         "@simplewebauthn/server": "14.2.1",
@@ -223,6 +226,12 @@
     "@fontsource-variable/noto-sans-tc": ["@fontsource-variable/noto-sans-tc@6.0.0", "", {}, "sha512-Y0QVinX6hqwY0rfvG7i1P7STAGylEu654PUwlkNHoCTuUJNVGuIivsUHoeQxiw+/TD1FuJt4CN9QBPO1QctcRQ=="],
 
     "@fontsource/barlow-condensed": ["@fontsource/barlow-condensed@6.0.1", "", {}, "sha512-2eKw+wCV5bSfDEVaI2PRiNUD9Lyw3JaJgaINs9/wZ6QsEBUMx8If1WvwVH8SbFKqjVYEuuGNRnJiTsNQDeLAoA=="],
+
+    "@fontsource/noto-sans-jp": ["@fontsource/noto-sans-jp@6.0.2", "", {}, "sha512-nwBFO+U3y+jCxtxwFaMdw2MRoI1+b0N5nWNvtfzn6IB49Z5tumbYdgW3yxHT1L/MFP0RlKRTQ8IIk6zPWDBu/g=="],
+
+    "@fontsource/noto-sans-sc": ["@fontsource/noto-sans-sc@6.0.2", "", {}, "sha512-bo4Y5DO7ULRFSM5EskvcxUa2N63y7i17HssBBc8UITD5LM8tga7ZnWPkBNHO4vocyFLd+Bd7EQkYoA8kddqtSA=="],
+
+    "@fontsource/noto-sans-tc": ["@fontsource/noto-sans-tc@6.0.2", "", {}, "sha512-k4/+CrY+PxLKrWJ7gQGhOBshxaNd7jt3WZ44y5ysnUtZeN1ZNMxwieZuDQ4gJIMEsYb0we8A9dkis8KPuG009Q=="],
 
     "@handlewithcare/prosemirror-inputrules": ["@handlewithcare/prosemirror-inputrules@0.1.4", "", { "dependencies": { "prosemirror-history": "^1.4.1", "prosemirror-transform": "^1.0.0" }, "peerDependencies": { "prosemirror-model": "^1.0.0", "prosemirror-state": "^1.0.0", "prosemirror-view": "^1.0.0" } }, "sha512-GMqlBeG2MKM+tXEFd2N+wIv5z4VvJTg8JtfJUrdjvFq2W6v+AW8oTgiWyFw8L3iEQwvtQcVJxU873iB0LXUNNw=="],
 

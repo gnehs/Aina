@@ -38,7 +38,7 @@ When plans, notes and data live in one agent’s chat, switching agents means ex
 
 ### No vendor should own your work
 
-Everything is on your own disk, in a single folder. If you ever want to leave, there’s no exit interview: save databases as xlsx or csv, and documents as docx or md. The code of your apps is already a Git repo. Aina is MIT licensed, and all of its code is right here.
+Everything is on your own disk, in a single folder. If you ever want to leave, there’s no exit interview: save databases as xlsx or csv, and documents as docx, md or PDF. The code of your apps is already a Git repo. Aina is MIT licensed, and all of its code is right here.
 
 <a id="放手讓它做改壞了隨時還原"></a>
 

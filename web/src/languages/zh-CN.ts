@@ -218,6 +218,7 @@ export const text: WebWords = {
       csv: { name: 'CSV（.csv）', hint: '只有值，一次一张表' },
       docx: { name: 'Word（.docx）', hint: '图片放在文件里' },
       md: { name: 'Markdown（.md）', hint: '有图片时打包成 .zip' },
+      pdf: { name: 'PDF（.pdf）', hint: 'A4 直式，适合传给别人看' },
     },
     table: '数据表',
     allTables: (n: number) => `全部 ${n} 张，一张一个工作表`,

@@ -235,6 +235,7 @@ export const text: WebWords = {
       csv: { name: 'CSV (.csv)', hint: 'Values only, one table at a time' },
       docx: { name: 'Word (.docx)', hint: 'Images are inside the file' },
       md: { name: 'Markdown (.md)', hint: 'A .zip if there are images' },
+      pdf: { name: 'PDF (.pdf)', hint: 'A4 portrait, good for sending to others' },
     },
     table: 'Table',
     allTables: (n: number) => `All ${count(n, 'table')}, one tab each`,

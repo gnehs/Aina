@@ -27,6 +27,7 @@ description: How to choose a kind of content, write reason, handle version confl
 - For Excel, CSV and Word files someone gives you, check the result with `preview_import`, then use `import_file`. Don’t read them yourself and write them cell by cell.
 - Every project has a terminal and a browser. They aren’t in the tree, and you don’t create them. The project owner can stop AI agents from using them; the tool then says so, and you either do it another way or ask the user to turn it on.
 - Files in the terminal aren’t in restore points, and people don’t easily see them. Save results to Files with `copy_file`, and push app code with `git push`.
+- When the user wants to send a document to someone else, save it as a PDF: `save_export` puts it in Files, and `export_node` gives a download URL. In a PDF, embedded databases and apps are only their titles, so write what the reader needs into the document first.
 - “Welcome to Aina” and “Hokkaido trip” are samples that come with Aina. The trip and the people in them are made up. Don’t treat them as the user’s data unless the user mentions them.
 
 ## Writing

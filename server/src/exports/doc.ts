@@ -28,16 +28,16 @@ import { documentMarkdown } from '../kinds/doc/serialize'
 import { type ImageSource, xmlSafe } from './shape'
 
 const t = text.exports.lost
-type Block = DocBlock | ListItem['children'][number]
-type Inline = Extract<Block, { type: 'paragraph' }>['content']
-type Doc = {
+export type Block = DocBlock | ListItem['children'][number]
+export type Inline = Extract<Block, { type: 'paragraph' }>['content']
+export type Doc = {
   readonly blocks: readonly { readonly block: DocBlock; readonly md: string }[]
   readonly images: Readonly<Record<string, ImageSource>>
   readonly titles: Readonly<Record<string, string>>
 }
 
 /** Where a link leads once the file has left Aina. */
-function outside(href: string, siteUrl: string, lost: Losses): string | null {
+export function outside(href: string, siteUrl: string, lost: Losses): string | null {
   if (href.startsWith('/')) {
     lost.add(t.ainaLink, href)
     return `${siteUrl}${href}`

@@ -61,6 +61,7 @@ import { ProgramFailure } from '../programs/wire'
 import type { AinaDb } from '../store/aina-db'
 import { type AppTabDeps, type AppTabInfo, type AppWish, createAppTabs } from './browser-apps'
 import { devtoolsText } from './browser-devtools'
+import { createPrinting } from './browser-print'
 import type { FaceBook } from './faces'
 import type { Files } from './files'
 import { type FinishUpload, receiveFile } from './receiving'
@@ -526,6 +527,17 @@ export function createBrowser(deps: BrowserDeps) {
       return fail.notAllowed(typeof said === 'function' ? said(e.detail) : said)
     }
   }
+
+  const printing = createPrinting({
+    link: () => (isOff() ? null : link),
+    async cannot() {
+      const problem = await check()
+      if (!problem) return null
+      return problem === 'off' || problem === 'absent'
+        ? text.exports.pdf.noBrowser
+        : text.exports.pdf.notNow(text.browser.notReady[problem])
+    },
+  })
 
   // ——— What the person sees ———
 
@@ -1570,6 +1582,8 @@ export function createBrowser(deps: BrowserDeps) {
 
     /** null when it can be used. */
     notReady: check,
+    /** null when a document can be saved as a PDF, else why not. */
+    noPdf: printing.cannot,
 
     async status() {
       const problem = await check()
@@ -1839,6 +1853,7 @@ export function createBrowser(deps: BrowserDeps) {
   return {
     /** In how many places something runs, without asking the program. */
     running,
+    printing,
     project: { agent: agentSide, person: personSide },
     account,
     icon,

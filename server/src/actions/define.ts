@@ -92,7 +92,7 @@ export type PrepareContext = {
   readonly handle: Handle<'write'>
   /** Nothing will be written, so nothing should be put in place for it. */
   readonly dryRun: boolean
-  readonly services: Pick<ProjectServices, 'files' | 'exports' | 'drawing' | 'apps' | 'restorePoints'>
+  readonly services: Pick<ProjectServices, 'files' | 'exports' | 'drawing' | 'apps' | 'restorePoints' | 'printing'>
 }
 
 export type WriteAction<S extends WriteSchema = WriteSchema, O = unknown, P = undefined> = Common<S> & {

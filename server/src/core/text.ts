@@ -1179,7 +1179,8 @@ const words = {
     unnamedTab: '工作表',
     hiddenEmbed: '嵌入的內容',
     actions: {
-      run: '把資料庫或文件匯出成一般人能開的檔案，回傳 15 分鐘內有效的下載網址。資料庫可選 xlsx 或 csv，文件可選 docx 或 md（有圖片時是 zip）。csv 一次一張資料表，用 table 指定（表名或編號）。資料庫匯出 xlsx 時每張資料表一個工作表，給 table 就只匯出那一張。加 currentView 就照那張表版面的篩選、排序和隱藏欄（第一個版面，或 viewId 指定的那個）。lost 列出檔案裡帶不過去的東西',
+      pdfReady: '現在能不能把文件存成 PDF，不能的話為什麼',
+      run: '把資料庫或文件匯出成一般人能開的檔案，回傳 15 分鐘內有效的下載網址。資料庫可選 xlsx 或 csv，文件可選 docx、md（有圖片時是 zip）或 pdf（A4 直式，有頁碼；要這台 Aina 開了瀏覽器服務）。csv 一次一張資料表，用 table 指定（表名或編號）。資料庫匯出 xlsx 時每張資料表一個工作表，給 table 就只匯出那一張。加 currentView 就照那張表版面的篩選、排序和隱藏欄（第一個版面，或 viewId 指定的那個）。lost 列出檔案裡帶不過去的東西',
       save: '匯出成檔案並直接存進檔案庫的「匯出」資料夾，每次都是新檔案。參數和 export_node 一樣',
     },
     issues: {
@@ -1191,6 +1192,14 @@ const words = {
       busy: '現在有太多匯出在進行，請稍後再試',
       tooLarge: '內容太大或太複雜，沒辦法做成這個格式',
     },
+    /** Why a PDF cannot be made, or was not. */
+    pdf: {
+      noBrowser: '這台 Aina 沒有開瀏覽器服務，所以不能存成 PDF。管理員可以開啟',
+      notNow: (why: string) => `現在不能存成 PDF。${why}`,
+      busy: '現在太多 PDF 在排隊，請稍後再試',
+      tooLarge: '文件太大或太複雜，沒辦法做成 PDF',
+      failed: '做 PDF 的時候出錯了，請再試一次',
+    },
     lost: {
       otherTables: '沒有放進這個檔案的其他資料表',
       tabRenamed: '為了讓 Excel 打得開而改名的工作表',
@@ -1200,6 +1209,7 @@ const words = {
       separatorInOption: '名稱裡有分隔符號的多個項目，再匯入會被拆開',
       missingImage: '檔案庫裡已經找不到的圖片',
       tooManyImages: '超過大小上限而沒有放進去的圖片',
+      imageNotShown: 'PDF 放不下的圖片（格式不支援或太大），只留說明文字',
       imageType: 'Word 放不下的圖片格式',
       embed: '嵌入的內容只留下標題',
       ainaLink: '指向 Aina 裡面的連結，要能登入才打得開',

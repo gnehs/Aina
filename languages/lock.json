@@ -1,9 +1,9 @@
 {
   "README.ja.md": {
-    "": "98cb42d4.3dd3d098"
+    "": "dcd4a935.22a45838"
   },
   "README.zh-TW.md": {
-    "": "98cb42d4.f4f8f84a"
+    "": "dcd4a935.13ddb319"
   },
   "app-kit/bin/words/en.ts": {
     "": "ba6b4a84.1b0a6e58"
@@ -12,7 +12,7 @@
     "": "ba6b4a84.9a77ab25"
   },
   "docs/guide/ja/README.md": {
-    "": "841aae1b.9c8a781c"
+    "": "645b9831.04e06e6c"
   },
   "docs/guide/ja/accounts.md": {
     "": "2a03f47f.b541750e"
@@ -21,7 +21,7 @@
     "": "e3841a4f.b93b3756"
   },
   "docs/guide/ja/browser.md": {
-    "": "ce487aa1.7538858e"
+    "": "e4d49313.a99f9c0b"
   },
   "docs/guide/ja/data.md": {
     "": "1dc12dc2.34b56556"
@@ -33,7 +33,7 @@
     "": "505cd797.689501cd"
   },
   "docs/guide/zh-TW/README.md": {
-    "": "841aae1b.abcbc8a9"
+    "": "645b9831.3657b2d7"
   },
   "docs/guide/zh-TW/accounts.md": {
     "": "2a03f47f.e8432680"
@@ -42,7 +42,7 @@
     "": "e3841a4f.7725c05c"
   },
   "docs/guide/zh-TW/browser.md": {
-    "": "ce487aa1.7e0e2b22"
+    "": "e4d49313.382599d6"
   },
   "docs/guide/zh-TW/data.md": {
     "": "1dc12dc2.5e189c10"
@@ -102,7 +102,7 @@
     "": "bc2bcb57.4d5be6d0"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "f723006e.7b150be4"
+    "": "ca5e6cb2.fd285c66"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "a403839f.fcc22bff"
@@ -162,7 +162,7 @@
     "": "bc2bcb57.0e378367"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "f723006e.6ab62bbd"
+    "": "ca5e6cb2.6a72f079"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "a403839f.94ae7232"
@@ -262,9 +262,10 @@
     "text.examples.columns": "8f832a06.a85fde35",
     "text.examples.tables": "82b70572.7449a42a",
     "text.exports": "6a2072da.3ae45dde",
-    "text.exports.actions": "6846b10d.27ecd9a8",
+    "text.exports.actions": "5e9dcf10.5cdde199",
     "text.exports.issues": "1e778442.a30ed979",
-    "text.exports.lost": "b26f0fb6.806b6b80",
+    "text.exports.lost": "0e1bd65a.aed5f5f1",
+    "text.exports.pdf": "28678dbb.46224c4c",
     "text.files": "d57c5ab1.2a61d806",
     "text.files.actions": "c70a6dd2.811dd824",
     "text.files.drawing": "fcc3fb7e.d03fc63e",
@@ -468,9 +469,10 @@
     "text.examples.columns": "8f832a06.49503bdb",
     "text.examples.tables": "82b70572.abdd6091",
     "text.exports": "6a2072da.da07de5b",
-    "text.exports.actions": "6846b10d.6ba848c4",
+    "text.exports.actions": "5e9dcf10.c80c40c9",
     "text.exports.issues": "1e778442.a20914de",
-    "text.exports.lost": "b26f0fb6.a3d841b7",
+    "text.exports.lost": "0e1bd65a.01ad132b",
+    "text.exports.pdf": "28678dbb.3b600950",
     "text.files": "d57c5ab1.97705e16",
     "text.files.actions": "c70a6dd2.f59609c5",
     "text.files.drawing": "fcc3fb7e.f16d0811",
@@ -930,6 +932,7 @@
     "exporting.formats.csv": "24eb5266.3b080f27",
     "exporting.formats.docx": "07df4d8c.4bc54f20",
     "exporting.formats.md": "f4d4d6af.bb6ba4cc",
+    "exporting.formats.pdf": "705a6a8d.37b27857",
     "exporting.formats.xlsx": "eb0f6ae8.3568c2ad",
     "files": "85d529eb.bb933fa2",
     "files.columns": "c5d9e8d9.bb5ee5ec",
@@ -1191,6 +1194,7 @@
     "exporting.formats.csv": "24eb5266.a580dcf1",
     "exporting.formats.docx": "07df4d8c.c5d6e03b",
     "exporting.formats.md": "f4d4d6af.3e9fdb41",
+    "exporting.formats.pdf": "705a6a8d.d5ccb7c9",
     "exporting.formats.xlsx": "eb0f6ae8.2dfc889b",
     "files": "85d529eb.4d11d193",
     "files.columns": "c5d9e8d9.d65bb3b3",

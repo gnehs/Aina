@@ -1,35 +1,25 @@
 /** The letters of covers, in the child (child.ts). Each font is in pieces, and only those a text uses are read. */
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
+import { covers, fontPieces, type Span } from '../../core/font-pieces'
 import { readGiven } from '../../isolate/files'
 
-type Range = [from: number, to: number]
 type Piece = {
   readonly name: string
   readonly key: string
-  readonly unicodeRange: Range[]
+  readonly unicodeRange: Span[]
   readonly data: () => Uint8Array
 }
 
 /** Read now: later this process opens nothing but what it asks aina for. */
 function family(name: string, style: string): Piece[] {
-  const css = readFileSync(style, 'utf8')
-  return [...css.matchAll(/url\(\.\/(files\/[^)]+)\)[^}]*?unicode-range: ([^;]+);/g)].map(
-    ([, file = '', ranges = '']) => {
-      const path = join(dirname(style), file)
-      const unicodeRange = ranges.split(',').map((said): Range => {
-        const [from = '', to = from] = said.trim().slice(2).split('-')
-        return [Number.parseInt(from, 16), Number.parseInt(to, 16)]
-      })
-      return { name, key: file, unicodeRange, data: () => readGiven(path) }
-    },
-  )
+  return fontPieces(readFileSync(style, 'utf8')).map(({ file, spans }) => {
+    const path = join(dirname(style), file)
+    return { name, key: file, unicodeRange: spans, data: () => readGiven(path) }
+  })
 }
 
-const has = (font: readonly Piece[], c: string) => {
-  const point = c.codePointAt(0) ?? 0
-  return font.some((p) => p.unicodeRange.some(([from, to]) => point >= from && point <= to))
-}
+const has = (font: readonly Piece[], c: string) => font.some((p) => covers(p.unicodeRange, c.codePointAt(0) ?? 0))
 
 export function fontsAt(paths: Readonly<Record<'tc' | 'sc' | 'jp' | 'emoji', string>>) {
   const tc = family('Noto Sans TC', paths.tc)

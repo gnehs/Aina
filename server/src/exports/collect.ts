@@ -26,7 +26,7 @@ const t = text.exports
 
 export const formatsOf = {
   database: ['xlsx', 'csv'],
-  doc: ['docx', 'md'],
+  doc: ['docx', 'md', 'pdf'],
 } as const satisfies Record<string, readonly ExportFormat[]>
 
 export type Wanted = {
@@ -127,7 +127,8 @@ async function doc({ view, handle, files, lost }: Source, node: NodeRow): Promis
         const file = files.read(handle, { fileId, version: at.version }, { maxBytes: Number.MAX_SAFE_INTEGER })
         if (!seen.has(file.path)) bytes += file.size
         seen.add(file.path)
-        if (bytes <= maxImageBytes) images[block.id] = { path: file.path, name: file.name, mime: file.mime }
+        if (bytes <= maxImageBytes)
+          images[block.id] = { path: file.path, name: file.name, mime: file.mime, size: file.size }
         else lost.add(t.lost.tooManyImages)
       }
     }

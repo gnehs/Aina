@@ -1025,6 +1025,7 @@ export function createServices(deps: ServiceDeps) {
       appReach,
       appConnections: deps.appConnections,
       browser: deps.browser.project,
+      printing: deps.browser.printing,
       appCalls: deps.appCalls,
       terminal: deps.terminal.project,
       automation: deps.automation.project,

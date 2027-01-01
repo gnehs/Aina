@@ -18,6 +18,7 @@ import { type Chrome, createChrome } from './chrome'
 import type { Live } from './config'
 import { createFilms } from './film'
 import { createGraphics } from './graphics'
+import { createPrinter } from './print'
 import { type BrowserEvent, BrowserFailure, type EventName, type Events, type Requests } from './protocol'
 
 export type HostConfig = {
@@ -36,6 +37,8 @@ export type HostConfig = {
   readonly words: { readonly hidden: string }
   /** Where names lead and how they are reached. Tests, which open no real site, say so themselves. */
   readonly lookup?: Lookup
+  /** Where prints keep their files, each in a folder of its own. Tests look there. */
+  readonly temp?: string
 }
 
 const takeBytes = 1024 * 1024
@@ -46,6 +49,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
   let live = config.read(nothingTold)
   let graphics = createGraphics(live.graphics, log)
   const films = config.h264 ? createFilms(config.h264, log) : null
+  const printer = createPrinter({ exe: config.chromium, temp: config.temp, log })
   const chromes = new Map<string, Chrome>()
   const incoming = join(config.users, '.incoming')
   rmSync(incoming, { recursive: true, force: true })
@@ -310,6 +314,17 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       rmSync(handover(i.profile), { recursive: true, force: true })
       return {}
     },
+    print_start: async () => ({ id: printer.start() }),
+    print_put: async (i, body) => {
+      printer.put(i.id, i.at, i.type, body)
+      return {}
+    },
+    print_run: async (i) => ({ size: await printer.run(i.id) }),
+    print_take: async (i) => ({ value: {}, body: printer.take(i.id, i.offset) }),
+    print_drop: async (i) => {
+      await printer.drop(i.id)
+      return {}
+    },
   }
 
   const closeAll = async () => {
@@ -322,7 +337,7 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
     handlers,
     async onGone() {
       films?.stop()
-      await closeAll()
+      await Promise.all([closeAll(), printer.reset()])
       chromes.clear()
     },
     log: (message) => log(`browser ${message}`),
@@ -354,12 +369,13 @@ export async function startHost(config: HostConfig, log: (message: string) => vo
       clearInterval(minutely)
       server.close()
       films?.stop()
-      await closeAll()
+      await Promise.all([closeAll(), printer.reset()])
     },
     /** For the last moment of the process, when nothing can be waited for. */
     kill() {
       films?.stop()
       for (const c of chromes.values()) c.kill()
+      printer.kill()
     },
   }
 }

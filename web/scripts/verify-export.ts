@@ -1,6 +1,7 @@
 /**
  * "匯出…" from a node's menu in headless Chromium against a real server: every format of a database and a
- * document is downloaded for real and opened, then once more on a phone in the dark theme.
+ * document is downloaded for real and opened, then once more on a phone in the dark theme. A second server
+ * without the browser service shows what is said where PDF would be.
  *
  * Screenshots go to web/out/export/, the chosen ones to docs/decisions/assets/export-*.png. Exits non-zero
  * on any failed step or console error (CSP violations included).
@@ -12,10 +13,11 @@ import { spawn } from 'node:child_process'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { inflateSync } from 'node:zlib'
 import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { type Browser, chromium, type Page } from 'playwright'
-import { removeSamples } from './harness'
+import { removeSamples, signUp, startWorkspace } from './harness'
 
 const WEB = new URL('..', import.meta.url).pathname
 const REPO = join(WEB, '..')
@@ -113,6 +115,28 @@ async function step(page: Page, name: string, fn: () => Promise<void>) {
 
 const dialogOf = (page: Page, title: string) => page.getByRole('dialog', { name: `匯出「${title}」` })
 
+/** The characters a PDF says its letters are, which is what can be selected and searched. */
+function charactersOf(pdf: Buffer): Set<string> {
+  const found = new Set<string>()
+  const source = pdf.toString('latin1')
+  const decode = (hex: string) => String.fromCodePoint(...(hex.match(/.{4}/g) ?? []).map((x) => Number.parseInt(x, 16)))
+  for (const [, body = ''] of source.matchAll(/stream\r?\n([\s\S]*?)\r?\nendstream/g)) {
+    let text: string
+    try {
+      text = inflateSync(Buffer.from(body, 'latin1')).toString('latin1')
+    } catch {
+      continue
+    }
+    for (const [, block = ''] of text.matchAll(/beginbfchar([\s\S]*?)endbfchar/g))
+      for (const [, to = ''] of block.matchAll(/<[0-9A-Fa-f]+>\s*<([0-9A-Fa-f]+)>/g)) found.add(decode(to))
+    for (const [, block = ''] of text.matchAll(/beginbfrange([\s\S]*?)endbfrange/g))
+      for (const [, from = '', until = '', to = ''] of block.matchAll(/<(\w+)>\s*<(\w+)>\s*<(\w+)>/g))
+        for (let i = 0; i <= Number.parseInt(until, 16) - Number.parseInt(from, 16); i++)
+          found.add(String.fromCodePoint(Number.parseInt(to, 16) + i))
+  }
+  return found
+}
+
 async function openFromTree(page: Page, title: string) {
   await page.getByRole('treeitem', { name: title }).click({ button: 'right' })
   await page.getByRole('menuitem', { name: '匯出…' }).click()
@@ -146,6 +170,9 @@ let failed = false
 rmSync(OUT, { recursive: true, force: true })
 mkdirSync(OUT, { recursive: true })
 let browser: Browser | null = null
+/** The project on the server without a browser service, and who is logged in there. */
+let there = ''
+let state: object | undefined
 try {
   const setupLink = () => log.match(/https?:\/\/\S+\/auth\/setup\/\S+/)?.[0]
   for (let i = 0; i < 150 && !setupLink(); i++) await new Promise((r) => setTimeout(r, 100))
@@ -220,6 +247,18 @@ try {
     await close(page, '行程')
   })
 
+  await step(page, '文件下載 PDF，中文可以搜尋', async () => {
+    await openFromTree(page, '行程')
+    await dialogOf(page, '行程').getByRole('radio', { name: /PDF/ }).check()
+    await shot(page, 'pdf')
+    const pdf = await download(page, '行程')
+    assert(pdf.name === '行程.pdf' && pdf.bytes.subarray(0, 5).toString() === '%PDF-', pdf.name)
+    const found = charactersOf(pdf.bytes)
+    const missing = [...'行程第一天去伏見稻荷'].filter((c) => !found.has(c))
+    assert(missing.length === 0, `not in the text of the PDF: ${missing.join('')}`)
+    await close(page, '行程')
+  })
+
   const phone = await open(browser, true, await page.context().storageState())
   await step(phone, '手機深色：從節點頁的選單匯出', async () => {
     await phone.goto(`${BASE}/p/${projectId}/n/${database}`)
@@ -236,6 +275,50 @@ try {
     assert(file.name === '訂房.xlsx', file.name)
     await close(phone, '訂房')
   })
+
+  await step(phone, '手機深色：文件的匯出有 PDF', async () => {
+    await phone.goto(`${BASE}/p/${projectId}/n/${doc}`)
+    await phone.getByRole('button', { name: '詳細資訊' }).tap()
+    await phone.getByRole('button', { name: '「行程」的動作' }).tap()
+    await phone.getByRole('menuitem', { name: '匯出…' }).tap()
+    await dialogOf(phone, '行程').getByRole('radio', { name: /PDF/ }).check()
+    await shot(phone, 'mobile-dark-pdf')
+    const file = await download(phone, '行程')
+    assert(file.name === '行程.pdf', file.name)
+    await close(phone, '行程')
+  })
+
+  const bare = await startWorkspace(PORT + 1, { env: { AINA_BROWSER: 'off' } })
+  try {
+    for (const mobile of [false, true]) {
+      const without = await open(bare.browser, mobile, mobile ? state : undefined)
+      await step(without, `沒有瀏覽器服務${mobile ? '（手機深色）' : ''}：不列 PDF，寫原因`, async () => {
+        if (!mobile) {
+          await signUp(without, bare.setup)
+          const id = (await call<{ id: string }>(without, 'projects.create', { name: PROJECT })).id
+          const { basis } = await call<{ basis: number }>(without, 'projects.get', { projectId: id })
+          const node = { projectId: id, basis, parentId: null, kind: 'doc', title: '行程' }
+          const made = await call<{ id: string }>(without, 'tree.create_node', node)
+          there = `${bare.base}/p/${id}/n/${made.id}`
+          state = await without.context().storageState()
+        }
+        await without.goto(there)
+        if (mobile) {
+          await without.getByRole('button', { name: '詳細資訊' }).tap()
+          await without.getByRole('button', { name: '「行程」的動作' }).tap()
+          await without.getByRole('menuitem', { name: '匯出…' }).tap()
+        } else await openFromTree(without, '行程')
+        const dialog = dialogOf(without, '行程')
+        await dialog.getByText('這台 Aina 沒有開瀏覽器服務，所以不能存成 PDF').waitFor()
+        assert((await dialog.getByRole('radio', { name: /PDF/ }).count()) === 0, 'PDF is offered')
+        assert((await dialog.getByRole('radio', { name: /Word/ }).count()) === 1, 'Word is gone')
+        await shot(without, mobile ? 'no-pdf-mobile-dark' : 'no-pdf')
+      })
+    }
+  } finally {
+    await bare.browser.close()
+    await bare.stop()
+  }
 } finally {
   await browser?.close()
   server.kill()

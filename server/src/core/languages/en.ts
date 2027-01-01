@@ -1383,7 +1383,8 @@ const words = {
     unnamedTab: 'Sheet',
     hiddenEmbed: 'Embedded contents',
     actions: {
-      run: 'Export a database or document as a file most people can open. It returns a download URL that works for 15 minutes. Databases can be xlsx or csv. Documents can be docx or md (a zip when there are images). csv holds one table at a time, and table says which (name or id). A database exported as xlsx has one tab per table, and with table, only that one is exported. Add currentView to follow the filters, sorting and hidden columns of a view of that table (the first one, or the one in viewId). lost lists what the file can’t carry',
+      pdfReady: 'Whether a document can be saved as a PDF now, and if not why',
+      run: 'Export a database or document as a file most people can open. It returns a download URL that works for 15 minutes. Databases can be xlsx or csv. Documents can be docx, md (a zip when there are images) or pdf (A4 portrait with page numbers; this Aina needs the browser service on). csv holds one table at a time, and table says which (name or id). A database exported as xlsx has one tab per table, and with table, only that one is exported. Add currentView to follow the filters, sorting and hidden columns of a view of that table (the first one, or the one in viewId). lost lists what the file can’t carry',
       save: 'Export to a file and save it straight to the “Exports” folder in Files, as a new file each time. The parameters are the same as for export_node',
     },
     issues: {
@@ -1395,6 +1396,15 @@ const words = {
       busy: 'Too many exports are running right now. Try again later',
       tooLarge: 'The contents are too large or complex for this format',
     },
+    /** Why a PDF cannot be made, or was not. */
+    pdf: {
+      noBrowser:
+        'The browser service isn’t on in this Aina, so documents can’t be saved as PDF. An admin can turn it on',
+      notNow: (why: string) => `Documents can’t be saved as PDF right now. ${why}`,
+      busy: 'Too many PDFs are waiting right now. Try again later',
+      tooLarge: 'The document is too large or complex to make into a PDF',
+      failed: 'Something went wrong while making the PDF. Try again',
+    },
     lost: {
       otherTables: 'Other tables that aren’t in this file',
       tabRenamed: 'Tabs that were renamed so that Excel can open the file',
@@ -1404,6 +1414,7 @@ const words = {
       separatorInOption: 'Multiple items whose names contain the separator, which would be split when imported again',
       missingImage: 'Images that are no longer in Files',
       tooManyImages: 'Images that were left out because they’re over the size limit',
+      imageNotShown: 'Images a PDF can’t show (unsupported format or too large). Only the caption is kept',
       imageType: 'Image formats Word can’t hold',
       embed: 'Only the titles of embedded contents are kept',
       ainaLink: 'Links to places in Aina, which can only be opened after signing in',

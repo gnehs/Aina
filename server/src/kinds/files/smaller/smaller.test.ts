@@ -7,6 +7,7 @@
 import { afterAll, beforeAll, describe, expect, setDefaultTimeout, test } from 'bun:test'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { imageSizeOf } from '../../../core/image-size'
 import { readPng } from '../../../core/png'
 import { createIsolates } from '../../../isolate/pool'
 import {
@@ -22,7 +23,7 @@ import {
 } from '../../../testing/pictures'
 import { cleanupTempDirs, tempDir } from '../../../testing/tmp'
 import { heicProfile } from './heic'
-import { smallerMaker } from './make'
+import { printablePicture, smallerMaker } from './make'
 import { unpackedPng } from './png'
 
 setDefaultTimeout(60_000)
@@ -175,6 +176,33 @@ test.each([1, 2, 3, 4, 5, 6, 7, 8])('a picture of orientation %d stands that way
     expect(webp && (await look(webp))).toEqual({ size: sideways ? '60×90' : '90×60', red: [corner] })
     expect(webp && chunksOf(webp).includes('EXIF')).toBe(false)
   }
+})
+
+test('for a PDF a photo comes out as a JPEG and a drawing as a PNG, which a PDF takes as they are', async () => {
+  const dir = tempDir('aina-smaller')
+  const drawing = speckled(120, 80)
+  const sources = {
+    'photo.jpg': await jpegOf(drawing),
+    'photo.webp': await new Bun.Image(drawing).webp({ quality: 80 }).bytes(),
+    'exact.webp': await new Bun.Image(drawing).webp({ lossless: true }).bytes(),
+    'drawing.png': drawing,
+    'broken.png': drawing.subarray(0, 40),
+  }
+  const made: Record<string, string | null> = {}
+  for (const [name, bytes] of Object.entries(sources)) {
+    writeFileSync(join(dir, name), bytes)
+    const to = join(dir, `${name}.out`)
+    const type = await printablePicture('u_print', { from: join(dir, name), to, side: 60 })
+    if (type) expect(imageSizeOf(readFileSync(to))).toMatchObject({ width: 60, height: 40 })
+    made[name] = type
+  }
+  expect(made).toEqual({
+    'photo.jpg': 'image/jpeg',
+    'photo.webp': 'image/jpeg',
+    'exact.webp': 'image/png',
+    'drawing.png': 'image/png',
+    'broken.png': null,
+  })
 })
 
 test('a picture smaller than asked for is not made larger', async () => {

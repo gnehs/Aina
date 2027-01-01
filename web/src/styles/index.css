@@ -1769,6 +1769,10 @@ textarea:where(:not([class*="aina-"])) {
   margin-top: 16px;
 }
 
+.export-no-pdf {
+  min-height: 2lh;
+}
+
 .export-lost {
   padding-inline-start: 20px;
   font-size: 14px;

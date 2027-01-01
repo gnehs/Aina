@@ -65,33 +65,55 @@ async function unheic(bytes: Buffer): Promise<Buffer | null> {
   }
 }
 
+/** `exact`: what it holds is drawn lines or see-through, which a JPEG would spoil. */
+type Opened = { readonly image: Bun.Image; readonly exact: boolean }
+
 /** The picture ready to be made smaller, or null to leave the original as it is for good. */
-async function opened(bytes: Buffer): Promise<Bun.Image | null> {
+async function opened(bytes: Buffer): Promise<Opened | null> {
   const options = { maxPixels: pictureLimits.maxPixels }
   if (detectFileType(bytes.subarray(0, 64), bytes.subarray(0, 0)).mime === 'image/heic') {
     const png = await unheic(bytes)
-    return png && new Bun.Image(png, options)
+    return png && { image: new Bun.Image(png, options), exact: false }
   }
   // All of it: an editor's JPEG may carry more than a megabyte of notes before it says its size.
   const head = imageSizeOf(bytes, bytes.length)
   if (!head || tooLarge(head.width, head.height)) return null
   const { moving, orientation } = told(head.type, bytes)
-  return moving ? null : stoodUp(new Bun.Image(bytes, options), orientation)
+  // A WebP is a photo only when it is the plain lossy kind.
+  const exact = head.type !== 'jpg' && !(head.type === 'webp' && bytes.toString('latin1', 12, 16) === 'VP8 ')
+  return moving ? null : { image: stoodUp(new Bun.Image(bytes, options), orientation), exact }
+}
+
+async function write(bytes: Uint8Array): Promise<void> {
+  const file = outputFile()
+  file.end(Buffer.from(bytes))
+  await finished(file)
 }
 
 /** Writes the job's one output file. false: there is no smaller one of this file. */
 async function smaller({ from, side }: Source): Promise<boolean> {
-  const image = await opened(readGiven(from))
-  if (!image) return false
+  const found = await opened(readGiven(from))
+  if (!found) return false
   // Bun keeps the colour profile and nothing else the file said about itself.
-  const webp = await image.resize(side, side, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 82 }).bytes()
-  const file = outputFile()
-  file.end(Buffer.from(webp))
-  await finished(file)
+  await write(await found.image.resize(side, side, fit).webp({ quality: 82 }).bytes())
   return true
 }
 
-const jobs = { smaller }
+/**
+ * As `smaller`, for a PDF (docs/decisions/87): JPEG or PNG, which a PDF takes nearly as they are. A WebP in
+ * one is unpacked and comes out about ten times the size.
+ */
+async function printable({ from, side }: Source): Promise<'jpg' | 'png' | null> {
+  const found = await opened(readGiven(from))
+  if (!found) return null
+  const image = found.image.resize(side, side, fit)
+  await write(found.exact ? await image.png().bytes() : await image.jpeg({ quality: 85 }).bytes())
+  return found.exact ? 'png' : 'jpg'
+}
+
+const fit = { fit: 'inside', withoutEnlargement: true } as const
+
+const jobs = { smaller, printable }
 export type SmallerJobs = typeof jobs
 
 await serve(jobs)

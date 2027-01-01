@@ -378,6 +378,18 @@ export type Requests = {
   sleep: { in: { profile: ProfileKey }; out: object }
   /** Closes the browser and deletes everything it kept: logins, history, tabs. */
   wipe: { in: { profile: ProfileKey }; out: object }
+  /**
+   * A page made into a PDF (print.ts), in a Chromium of its own that belongs to no profile. The id is the
+   * program's and names nothing but that job. `busy` when too many wait.
+   */
+  print_start: { in: object; out: { id: string } }
+  /** Adds the request's body to the page (`at` null), or to a picture (`p/<number>`) or font (`f/<number>`). */
+  print_put: { in: { id: string; at: string | null; type: string }; out: object }
+  /** Prints. The page asks for a file that was put as `/<at>` and for nothing else. */
+  print_run: { in: { id: string }; out: { size: number } }
+  /** Reads the PDF from `offset`; an empty body is its end. */
+  print_take: { in: { id: string; offset: number }; out: object }
+  print_drop: { in: { id: string }; out: object }
 }
 export type RequestName = keyof Requests
 

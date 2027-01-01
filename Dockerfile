@@ -49,12 +49,19 @@ COPY patches patches
 RUN bun install --frozen-lockfile --production --filter @aina/server --filter @aina/sdk --filter @aina/ui
 # Every icon comes three times over, with source maps. Apps are built from one of them.
 RUN cd ui/node_modules/lucide-react/dist && rm -rf cjs umd && find . -name '*.map' -delete
+# The fonts of a PDF come in nine weights and two formats. Only the files the two stylesheets aina reads name
+# are kept (server/src/exports/fonts.ts).
+RUN for font in /app/node_modules/.bun/@fontsource+noto-sans-*/node_modules/@fontsource/noto-sans-*; do \
+		cd "$font" && grep -ho 'files/[^)]*\.woff2' 400.css 700.css > /tmp/keep && test -s /tmp/keep \
+		&& find . -type f ! -path ./package.json ! -path ./LICENSE ! -path ./400.css ! -path ./700.css \
+			| sed 's|^\./||' | grep -vxFf /tmp/keep | xargs rm || exit 1; \
+	done && rm /tmp/keep
 
 # The big packages that move seldom, apart from the rest: another dependency does not fetch them again.
 FROM prod-deps AS prod-layers
 RUN mkdir -p /big/.bun && cd node_modules/.bun \
 	&& mv lucide-react@* exceljs@* docx@* esbuild-wasm@* \
-		@fontsource-variable+* @takumi-rs+* twemoji-colr-font@* /big/.bun/
+		@fontsource-variable+* @fontsource+noto-sans-* @takumi-rs+* twemoji-colr-font@* /big/.bun/
 
 # The packages of the children that open files and documents, each child's in one file and compiled, so that it
 # starts in a fraction of the time (server/src/isolate/pack.ts). Nothing of Aina's is in them: the layer stays

@@ -218,6 +218,7 @@ export const text = {
       csv: { name: 'CSV（.csv）', hint: '只有值，一次一張表' },
       docx: { name: 'Word（.docx）', hint: '圖片放在檔案裡' },
       md: { name: 'Markdown（.md）', hint: '有圖片時打包成 .zip' },
+      pdf: { name: 'PDF（.pdf）', hint: 'A4 直式，適合傳給別人看' },
     },
     table: '資料表',
     allTables: (n: number) => `全部 ${n} 張，一張一個工作表`,
