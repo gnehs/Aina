@@ -2,6 +2,7 @@ import { Loading } from '@aina/ui'
 import { useState } from 'react'
 import { isNodeKind, isReadOnly, nodeKey, type Project, type TreeNode } from '../../domain'
 import { text } from '../../text'
+import { AppWait } from '../kinds/AppWait'
 import { fillsMain, kindViews, rowPage } from '../kinds/registry'
 import { OnDemand } from '../OnDemand'
 import { PageTitle } from './PageTitle'
@@ -23,11 +24,15 @@ export function NodePage({ node, project }: { node: TreeNode; project: Project }
           key={node.kind}
           of={view}
           fallback={
-            <div className="page-fill-waiting">
-              <Loading of="list" count={8}>
-                {text.main.loading}
-              </Loading>
-            </div>
+            node.kind === 'app' ? (
+              <AppWait icon={node.icon} />
+            ) : (
+              <div className="page-fill-waiting">
+                <Loading of="list" count={8}>
+                  {text.main.loading}
+                </Loading>
+              </div>
+            )
           }
         />
       </article>

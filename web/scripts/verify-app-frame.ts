@@ -468,12 +468,17 @@ async function versions() {
 
 /** A page that does not come. Aina waits a quarter of a minute for it, and that cannot be set. */
 async function waiting() {
-  const { step, ann, page, note } = await settle(2, '小安的 APP 已經上線，之後載不進來', { live: true })
+  const { step, ann, page, projectId, node, note } = await settle(2, '小安的 APP 已經上線，之後載不進來', {
+    live: true,
+  })
 
   await step(page, '載入中，以及載不進來時可以再試一次或開新分頁', async () => {
+    const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
+    await call(page, 'tree.set_icon', { projectId, basis, nodeId: node, icon: 'map-point' })
     ann.hang.on = true
     await page.reload()
-    await note('讀取中…').waitFor()
+    // The ring, with the app's own icon in it.
+    await page.locator('.app-cover .app-wait [data-icon="map-point"]').waitFor()
     await shot(page, 'loading')
     await note('APP 載不進來').waitFor({ timeout: 25000 })
     await shot(page, 'frame-failed')

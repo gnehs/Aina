@@ -39,3 +39,24 @@
   gap: 8px;
   margin-block-start: 12px;
 }
+
+.alone > .app-wait {
+  place-items: center;
+
+  & > svg,
+  & > .node-glyph {
+    grid-area: 1 / 1;
+  }
+
+  & > svg {
+    inline-size: 64px;
+    block-size: 64px;
+    stroke: var(--aina-line);
+    stroke-width: 3;
+
+    & > path {
+      stroke: var(--aina-icon-strong);
+      stroke-linecap: round;
+    }
+  }
+}

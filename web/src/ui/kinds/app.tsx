@@ -10,6 +10,7 @@ import { useNodeDetailsPage } from '../main/detailsPages'
 import { useGiveMenuExtras } from '../main/detailsSlot'
 import { detailsOpener } from '../overlays'
 import { Alone } from './Alone'
+import { AppWait } from './AppWait'
 import { addressOf, frameAllow, frameMessage, frameSandbox, startOf } from './app/address'
 import { needOf } from './app/connections-need'
 import { InstallApp } from './app/InstallApp'
@@ -36,10 +37,12 @@ export default function View() {
 
 function Stage({ store, project, developer, owner }: Opened) {
   const { app, connections, failed, preview, firstLive, leftAlone, page, installing } = useAppState(store)
-  const title = useWorkspace((s) => {
+  const node = useWorkspace((s) => {
     const tree = s.trees[store.projectId]
-    return (tree?.status === 'ready' ? tree.nodes.find((n) => n.id === store.nodeId)?.title : null) ?? app?.title ?? ''
+    return tree?.status === 'ready' ? tree.nodes.find((n) => n.id === store.nodeId) : undefined
   })
+  const title = node?.title ?? app?.title ?? ''
+  const icon = node?.icon ?? null
   const revision = useWorkspace((s) => s.revision)
   const choosing = useChoosing(store)
   const details = useDetails()
@@ -82,7 +85,7 @@ function Stage({ store, project, developer, owner }: Opened) {
             <Button onClick={() => void store.load()}>{t.retry}</Button>
           </Alone>
         ) : (
-          <Alone title={t.loading} late />
+          <AppWait icon={icon} />
         )}
       </div>
     )
@@ -214,6 +217,7 @@ function Stage({ store, project, developer, owner }: Opened) {
           src={src}
           alone={preview ? src : startOf(src)}
           title={title}
+          icon={icon}
           own={app.ownHosts ?? []}
           onDoc={(id, from) => void openDoc(id, from)}
         />
@@ -281,6 +285,7 @@ function Frame(p: {
   src: string
   alone: string
   title: string
+  icon: string | null
   own: readonly string[]
   onDoc: (id: string, from: string) => void
 }) {
@@ -341,7 +346,7 @@ function Frame(p: {
       />
       {state === 'loading' ? (
         <div className="app-cover">
-          <Alone title={t.loading} late />
+          <AppWait icon={p.icon} />
         </div>
       ) : state === 'failed' ? (
         <div className="app-cover">
