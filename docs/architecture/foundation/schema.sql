@@ -987,6 +987,17 @@ ALTER TABLE view_links_new RENAME TO view_links;
 -- 一個範圍只有一條。
 CREATE UNIQUE INDEX view_links_scope ON view_links(project_id, ifnull(node_id, ''));
 
+-- migrations/aina/0023_pins.sql
+-- 首頁的釘選（決定 90）：每個人釘的頁面和順序，只影響自己。看不到的節點讀的時候略過，列留著，
+-- 節點還原或權限回來就再出現。
+CREATE TABLE pins (
+  user_id    TEXT NOT NULL REFERENCES users(id),
+  project_id TEXT NOT NULL REFERENCES projects(id),
+  node_id    TEXT NOT NULL,
+  place      INTEGER NOT NULL,
+  PRIMARY KEY (user_id, project_id, node_id)
+) WITHOUT ROWID;
+
 -- ===================================================================
 -- projects/<id>/data.db：內容。跟著倒回。平台的表以 _aina_ 開頭。
 -- ===================================================================

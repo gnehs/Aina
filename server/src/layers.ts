@@ -22,6 +22,7 @@ const actionFolders = [
   'skills/',
   'about/',
   'notices/',
+  'home/',
   'kinds/',
 ]
 

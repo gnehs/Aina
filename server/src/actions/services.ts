@@ -64,6 +64,7 @@ import type { Deletion } from './deletion'
 import type { Exports } from './exports'
 import { avatarPath, type FaceBook, type Faces, viewerOf } from './faces'
 import type { Files } from './files'
+import { createHome } from './home'
 import type { MapCache } from './map-cache'
 import { createNotices } from './notices'
 import type { Personas } from './personas'
@@ -349,6 +350,7 @@ export function createServices(deps: ServiceDeps) {
   }
 
   const sections = createSections(aina, gate)
+  const home = createHome(aina, gate, clockOf)
   const calendar = createCalendarChoices(aina, gate)
   const calendarFeeds = createCalendarFeeds(aina, gate)
 
@@ -1038,6 +1040,7 @@ export function createServices(deps: ServiceDeps) {
     account: {
       projects,
       sections,
+      home,
       calendar,
       calendarFeeds,
       notices,

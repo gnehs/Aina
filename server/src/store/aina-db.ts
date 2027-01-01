@@ -32,6 +32,7 @@ import { createIdentityTables } from './identities'
 import { createMapCacheTable } from './map-cache'
 import { createNoticeTables } from './notices'
 import { createPersonaTable } from './personas'
+import { createPinTables } from './pins'
 import { createPushTables } from './push'
 import { createSecretTables } from './secrets'
 import { createSectionTable } from './sections'
@@ -513,6 +514,8 @@ export function createAinaDb(db: Db) {
     calendarFeeds: createCalendarFeedTable(db),
     /** What each person has seen of their notifications (store/notices.ts). */
     notices: createNoticeTables(db),
+    /** The pages each person pinned to their home page (store/pins.ts). */
+    pins: createPinTables(db),
     settings: createSettingTables(db),
 
     /** Whether this account has had its sample projects, and which are being filled right now. */

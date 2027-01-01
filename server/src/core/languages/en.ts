@@ -113,6 +113,7 @@ const words = {
     draftOnly:
       'You can only archive projects that you created and that are still drafts. Other projects have to be archived by their owner',
     sectionLimit: (max: number) => `You can have at most ${max} sections. Delete one you don’t use first`,
+    pinLimit: (max: number) => `You can pin at most ${max} pages. Unpin one you don’t use first`,
   },
   issues: {
     changeOrGroup: 'Give exactly one of changeId and groupId',
@@ -162,6 +163,10 @@ const words = {
     moveSection: 'For the web page: change the order of the sections in your own sidebar.',
     deleteSection:
       'For the web page: delete a section of your own sidebar. Its projects go back to where they were; none is deleted.',
+    readHome: 'For the web page: names and icons of the pinned and recently opened pages on the home page.',
+    pinPage: 'For the web page: pin a page to your own home page.',
+    unpinPage: 'For the web page: take a pinned page off your own home page.',
+    movePin: 'For the web page: change the order of the pins on your own home page.',
     projectVersions:
       'The versions of the project list and trees, which the screen uses to notice other people’s changes',
     getProject:

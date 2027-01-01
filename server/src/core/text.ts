@@ -105,6 +105,7 @@ const words = {
     deleteOtherName: '名稱和專案不一樣，沒有刪除。請輸入完整的專案名稱',
     draftOnly: '只能封存你自己建立、還是草稿的專案。其他專案要由擁有者封存',
     sectionLimit: (max: number) => `最多 ${max} 個區段。請先刪掉用不到的`,
+    pinLimit: (max: number) => `最多釘 ${max} 個頁面。請先拿掉用不到的`,
   },
   issues: {
     changeOrGroup: 'changeId 和 groupId 要剛好填一個',
@@ -145,6 +146,10 @@ const words = {
     renameSection: '網頁用：改自己側邊欄裡一個區段的名稱。',
     moveSection: '網頁用：調整自己側邊欄裡區段的順序。',
     deleteSection: '網頁用：刪除自己側邊欄裡的一個區段。裡面的專案回到原本的地方，不會刪除。',
+    readHome: '網頁用：首頁上釘選和最近打開的頁面的名稱和圖示。',
+    pinPage: '網頁用：把一個頁面釘到自己的首頁。',
+    unpinPage: '網頁用：從自己的首頁拿掉一個釘選的頁面。',
+    movePin: '網頁用：調整自己首頁上釘選的順序。',
     projectVersions: '專案列表和樹的版本，畫面用它得知別人改了什麼',
     getProject: '取得一個專案的資訊和整棵樹。回傳的 basis 是之後寫入要帶的版本。',
     formerTools: '網頁用：舊版專案裡終端機和瀏覽器節點的編號，用來把舊網址轉到現在的位置。',

@@ -99,6 +99,7 @@ const words = {
     deleteOtherName: '名称和项目不一样，没有删除。请输入完整的项目名称',
     draftOnly: '只能封存你自己创建、还是草稿的项目。其他项目要由所有者封存',
     sectionLimit: (max: number) => `最多 ${max} 个区段。请先删掉用不到的`,
+    pinLimit: (max: number) => `最多钉 ${max} 个页面。请先拿掉用不到的`,
   },
   issues: {
     changeOrGroup: 'changeId 和 groupId 要刚好填一个',
@@ -139,6 +140,10 @@ const words = {
     renameSection: '网页用：改自己侧边栏里一个区段的名称。',
     moveSection: '网页用：调整自己侧边栏里区段的顺序。',
     deleteSection: '网页用：删除自己侧边栏里的一个区段。里面的项目回到原本的地方，不会删除。',
+    readHome: '网页用：首页上置顶和最近打开的页面的名称和图标。',
+    pinPage: '网页用：把一个页面钉到自己的首页。',
+    unpinPage: '网页用：从自己的首页拿掉一个置顶的页面。',
+    movePin: '网页用：调整自己首页上置顶的顺序。',
     projectVersions: '项目列表和树的版本，画面用它得知别人改了什么',
     getProject: '获取一个项目的信息和整棵树。返回的 basis 是之后写入要带的版本。',
     formerTools: '网页用：旧版项目里终端和浏览器节点的编号，用来把旧网址转到现在的位置。',

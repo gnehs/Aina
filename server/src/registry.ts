@@ -108,6 +108,7 @@ import type { z } from './core/schema'
 import { type AnyTable, eraseTable, type TableResolver } from './core/table'
 import { pdfReady, runExport, saveExport } from './exports/actions'
 import { listChanges, readChanges, recentChanges, undo } from './history/actions'
+import { movePin, pinPage, readHome, unpinPage } from './home/actions'
 import { importFile, importRows, importSource, importTables, previewImport, previewRows } from './imports/actions'
 import { importsTable } from './imports/tables'
 import {
@@ -320,6 +321,10 @@ export const actions: readonly ActionDef[] = [
   noticeChanges,
   dismissNotices,
   seeNotices,
+  readHome,
+  pinPage,
+  unpinPage,
+  movePin,
   undo,
   createRestorePoint,
   listRestorePoints,
@@ -676,6 +681,10 @@ export const contracted = {
   'notices.changes': noticeChanges,
   'notices.dismiss': dismissNotices,
   'notices.seen': seeNotices,
+  'home.read': readHome,
+  'pins.add': pinPage,
+  'pins.remove': unpinPage,
+  'pins.move': movePin,
   'history.undo': undo,
   'timemachine.create_restore_point': createRestorePoint,
   'timemachine.list_restore_points': listRestorePoints,
