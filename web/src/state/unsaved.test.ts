@@ -5,7 +5,7 @@ import type { Block } from '../ui/kinds/doc/blocks'
 
 let reloads = 0
 const page = new EventTarget()
-const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { lang: 'zh-TW' } })
 const network = {
   down: false,
   /** What was asked for with the word to go on after the page has gone. */

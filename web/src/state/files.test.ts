@@ -16,14 +16,17 @@ type Said = {
   action?: { label: string; onAction: () => void }
 }
 const toasts: Said[] = []
+// The mock outlives this file, and the files after it need the rest of the module.
+const realToast = { ...(await import('@ui-sdk/react/toast')) }
 mock.module('@ui-sdk/react/toast', () => ({
+  ...realToast,
   toast: (title: string, options: Omit<Said, 'title'> = {}) => toasts.push({ title, ...options }),
 }))
 
 const page = Object.assign(new EventTarget(), { location: { pathname: '/', search: '', reload() {} } })
 const globals = {
   window: page,
-  document: Object.assign(new EventTarget(), { visibilityState: 'visible' }),
+  document: Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { lang: 'zh-TW' } }),
   location: page.location,
   history: { state: null },
   fetch: (path: string, init: RequestInit) => network.fetch(path.replace('/api/actions/', ''), init),
