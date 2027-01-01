@@ -1082,25 +1082,33 @@ export function createBrowser(deps: BrowserDeps) {
           return fail.notAllowed(text.browser.rules.badApproval)
         }
         const press = approval?.question.type === 'press' ? approval.question.seen : null
+        // Spend the approval now, synchronously with the check above. Building an upload or fill action
+        // awaits (handOver, inspect), and two calls racing on one approvalId would otherwise both pass the
+        // check before either marked it used, pressing the same approved button twice. Refund it only when
+        // the action cannot be built, since then nothing was pressed and the agent may try again.
+        if (approval) approval.state = 'used'
         let action: AgentAction
         let files: string | null = null
         let filling: Filling | null = null
-        if (input.action.type === 'upload') {
-          const given = await handOver(h, desk, input.action.fileIds)
-          files = text.joins.list(given.names)
-          action = { type: 'upload', ref: input.action.ref, files: given.ids }
-        } else if (input.action.type === 'fill') {
-          const { ref, secretId, field } = input.action
-          const { value: seen } = await step('inspect', {
-            ...{ profile: desk.key, lane: lane.agentId, tab: input.tab, ref },
-          })
-          // Opened only here, for the one request that follows. The program looks at the site again as it fills it in.
-          filling = deps.secrets().filling(h.session, { secretId, field, origin: seen.origin })
-          const { value: text, kind } = filling.field
-          action = { type: 'fill', ref, text, hidden: kind === 'hidden', origin: filling.origin }
-        } else action = input.action
-        // Spent before it is used: whatever happens next, the same approval never presses twice.
-        if (approval) approval.state = 'used'
+        try {
+          if (input.action.type === 'upload') {
+            const given = await handOver(h, desk, input.action.fileIds)
+            files = text.joins.list(given.names)
+            action = { type: 'upload', ref: input.action.ref, files: given.ids }
+          } else if (input.action.type === 'fill') {
+            const { ref, secretId, field } = input.action
+            const { value: seen } = await step('inspect', {
+              ...{ profile: desk.key, lane: lane.agentId, tab: input.tab, ref },
+            })
+            // Opened only here, for the one request that follows. The program looks at the site again as it fills it in.
+            filling = deps.secrets().filling(h.session, { secretId, field, origin: seen.origin })
+            const { value: text, kind } = filling.field
+            action = { type: 'fill', ref, text, hidden: kind === 'hidden', origin: filling.origin }
+          } else action = input.action
+        } catch (e) {
+          if (approval) approval.state = 'approved'
+          throw e
+        }
         const pass = press && { ref: press.ref, fingerprint: press.fingerprint }
         const used = (result: string) => filling && deps.secrets().filled(h.session, filling, result)
         const about = { profile: desk.key, lane: lane.agentId, tab: input.tab, action, pass }

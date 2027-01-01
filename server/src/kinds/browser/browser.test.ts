@@ -1048,6 +1048,40 @@ describe('what a person keeps, filled in by an agent', () => {
     return { ...d, id, mine, at, fill, ask, decide, agree, filled }
   }
 
+  test('one press approval is not spent twice by two fills racing on the inspect step', async () => {
+    const x = await withItem()
+    x.at('https://shop.test')
+    // A press approval for a button, approved by the person.
+    const r = await x.act('browser.request_approval', {
+      tab: 't1',
+      ref: 'e2',
+      kind: 'pay',
+      what: '付款',
+      amount: 'NT$1',
+      waitSeconds: 0,
+    })
+    const approvalId = (r as { value: { approvalId: string } }).value.approvalId
+    expect(codeOf(await x.decide(approvalId, 'approve'))).toBe('ok')
+    // Two fills cite the same approval at once. '姓' needs no site agreement, so the approval is the only
+    // single-use gate; the inspect step between the check and the spend is where the race used to slip.
+    const both = await Promise.all(
+      [0, 1].map(() =>
+        x.act('browser.act', {
+          tab: 't1',
+          action: 'fill',
+          ref: 'e2',
+          secretId: x.id,
+          field: '姓',
+          approvalId,
+          reason: '報到',
+        }),
+      ),
+    )
+    expect(both.map(codeOf).sort()).toEqual(['not_allowed', 'ok'])
+    expect(x.filled()).toHaveLength(1)
+    x.w.close()
+  })
+
   test('goes to the program with the one site it may go to, and nowhere else is it said', async () => {
     const x = await withItem({ sites: ['shop.test'] })
     const said = [await x.fill('護照號碼'), await x.fill('姓')]
