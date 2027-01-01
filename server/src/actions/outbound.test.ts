@@ -113,6 +113,32 @@ test('an address an admin opened is reached, and a redirect is checked like the 
   expect(await send(get(r.url('/a')))).toMatchObject({ problem: 'address_not_opened' })
 })
 
+test('a header the caller wrote follows a redirect within one origin, but never to another', async () => {
+  const r = receiver()
+  // Both names are one loopback server, so the two origins differ only by host — enough for URL.origin.
+  const { send } = outbound(
+    { 'one.example.com': '127.0.0.1', 'two.example.com': '127.0.0.1' },
+    { opened: () => [{ host: '127.0.0.1', ports: [r.port] }], mayOpen: (a) => a === '127.0.0.1' },
+  )
+  const headers = { 'x-api-key': 'what-the-caller-set' }
+  const leadTo = (url: string) => (got: { path: string }) =>
+    got.path === '/start' ? new Response('', { status: 302, headers: { location: url } }) : new Response('ok')
+
+  // Same origin: the header is carried on.
+  r.answers(leadTo(r.url('/same', 'one.example.com')))
+  await send(get(r.url('/start', 'one.example.com'), { headers }))
+  expect(r.received.find((v) => v.path === '/start')?.headers['x-api-key']).toBe('what-the-caller-set')
+  expect(r.received.find((v) => v.path === '/same')?.headers['x-api-key']).toBe('what-the-caller-set')
+
+  // Another origin: the header is left behind, so a secret in it cannot follow a redirect off the host.
+  r.received.length = 0
+  r.answers(leadTo(r.url('/other', 'two.example.com')))
+  await send(get(r.url('/start', 'one.example.com'), { headers }))
+  const other = r.received.find((v) => v.path === '/other')
+  expect(other).toBeDefined()
+  expect(other?.headers['x-api-key']).toBeUndefined()
+})
+
 test('neither a secret nor a login goes over plain HTTP to the internet, whether the answer is read here or passed on', async () => {
   const { send, stream } = outbound({ 'api.example.com': '93.184.215.14' })
   const secret = { header: 'x-key', value: 'v', covers: () => true }

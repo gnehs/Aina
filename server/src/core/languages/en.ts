@@ -2154,6 +2154,7 @@ ${lines}`,
       header:
         'The name or contents of the header can’t be used. The name takes English letters, numbers and hyphens, and the contents only English letters, numbers and symbols',
       loginHeader: 'For a header used to sign in, use a key. Don’t write it here',
+      methodHeader: 'This header overrides the request’s method, turning a read into a write, so it can’t be used',
       site: (site: string) =>
         `“${site}” isn’t a domain. Enter one like api.example.com or *.example.com, or 192.168.1.20:8123 for an internal one`,
       noSite: 'Enter at least one domain',

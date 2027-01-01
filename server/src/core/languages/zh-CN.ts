@@ -1881,6 +1881,7 @@ ${lines}`,
       tooManyIn: (project: string, max: number) => `“${project}”已经有 ${max} 项，不能再加了`,
       header: '标头的名称或内容不能用。名称用英文、数字和连字符，内容只能是英文和符号',
       loginHeader: '登录用的标头请改用密钥，不要直接写在这里',
+      methodHeader: '这个标头会覆盖请求的方法，把读变成写，不能用',
       site: (site: string) => `“${site}”不是域名。请填像 api.example.com、*.example.com，或内网的 192.168.1.20:8123`,
       noSite: '至少要填一个域名',
       notThere: (host: string, sites: readonly string[]) =>

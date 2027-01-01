@@ -11,7 +11,7 @@ import type { Session } from '../core/actor'
 import type { SendProblem } from '../core/automation'
 import type { ChangeDetail } from '../core/change'
 import { Abort, fail } from '../core/errors'
-import { isHeaderName, reservedHeader } from '../core/headers'
+import { isHeaderName, overridesMethod, reservedHeader } from '../core/headers'
 import { newId, type ProjectId, type SecretId, type UserId } from '../core/ids'
 import {
   type OpenedAddress,
@@ -83,6 +83,10 @@ export function checkHeaders(headers: Readonly<Record<string, string>>, path: st
     const at = `${path}.${name}`
     if (!isHeaderName(name) || reservedHeader(name) || !/^[\x20-\x7e]{0,2000}$/.test(value)) {
       fail.invalid([{ path: at, message: text.secrets.problems.header }])
+    }
+    // A server that honours it would do a different method than the one aina used and wrote down.
+    if (overridesMethod(name)) {
+      fail.invalid([{ path: at, message: text.secrets.problems.methodHeader }])
     }
     if (/^(authorization|cookie)$/i.test(name) || name.toLowerCase() === taken?.toLowerCase()) {
       fail.invalid([{ path: at, message: text.secrets.problems.loginHeader }])

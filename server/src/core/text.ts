@@ -1887,6 +1887,7 @@ ${lines}`,
       tooManyIn: (project: string, max: number) => `「${project}」已經有 ${max} 個項目，不能再加了`,
       header: '標頭的名稱或內容不能用。名稱用英文、數字和連字號，內容只能是英文和符號',
       loginHeader: '登入用的標頭請改用金鑰，不要直接寫在這裡',
+      methodHeader: '這個標頭會覆蓋請求的方法，把讀變成寫，不能用',
       site: (site: string) => `「${site}」不是網域。請填像 api.example.com、*.example.com，或內網的 192.168.1.20:8123`,
       noSite: '至少要填一個網域',
       notThere: (host: string, sites: readonly string[]) =>

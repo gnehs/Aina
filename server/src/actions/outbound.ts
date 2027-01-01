@@ -252,8 +252,11 @@ function bodyOf(res: IncomingMessage, socket: Socket, signal: AbortSignal, idleM
 /** Where the redirect leads and what goes along. What the caller wrote for one site is not for the next to read. */
 function redirected(from: Omit<Hop, 'url'>, at: URL, to: URL, status: number) {
   const asGet = status === 303 || (status < 303 && from.method === 'POST')
+  // The caller's own headers were meant for `at`. Carry them on only within the same origin, never to another:
+  // a header naming a secret (authorization, cookie, an api key) would otherwise reach wherever `at` sends us.
+  // What aina adds itself — the user agent, and a secret that covers the next host — is put back by `send`.
   const keeps = Object.entries(from.headers).filter(
-    ([k]) => (to.origin === at.origin || !/^(authorization|cookie)$/i.test(k)) && !(asGet && /^content-/i.test(k)),
+    ([k]) => to.origin === at.origin && !(asGet && /^content-/i.test(k)),
   )
   return {
     url: to.href,
