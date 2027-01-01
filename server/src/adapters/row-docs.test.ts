@@ -109,6 +109,21 @@ describe('through an app', () => {
     expect((await leave(book.docId, visitor(s, null))).status).toBe(204)
   })
 
+  test('a cross-site image request is told nothing, so it cannot tell a document exists', async () => {
+    await openTo(w, ann, project, app, 'members')
+    const { live } = await overview(w, ann.session, project, app)
+    // As Safari sends a picture: the login cookie, no origin, sec-fetch-mode no-cors. A visible document
+    // and a missing id must look the same, or the 303-vs-204 answer becomes a cross-site existence oracle.
+    const peek = (id: string) =>
+      visitor(s, w.login(ann.id)).request(`${live?.url}_aina/doc?id=${id}`, {
+        headers: { 'sec-fetch-dest': 'image', 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': 'cross-site' },
+      })
+    for (const id of [book.docId, 'nd_nothing']) {
+      const res = await peek(id)
+      expect([id, res.status, res.headers.get('location')]).toEqual([id, 204, null])
+    }
+  })
+
   test('someone with its public link is told nothing of them', async () => {
     await openTo(w, ann, project, app, 'link')
     const { access } = await overview(w, ann.session, project, app)

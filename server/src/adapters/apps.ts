@@ -582,17 +582,22 @@ export function createAppSite(deps: {
    * be in a database this version declares and be the person's to see. Anything else answers with nothing,
    * which leaves the browser on the page it is on.
    */
-  async function rowDoc({ url, place, who }: Ask): Promise<Answer> {
+  async function rowDoc({ request, url, place, who }: Ask): Promise<Answer> {
+    const blank = inert(new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } }))
+    // Only the frame's own top-level navigation reads this. This route runs before the cross-site guard
+    // below and reads the login cookie, so a cross-site no-cors or image request (which WebKit sends with
+    // that cookie) must be turned away here, or its 303-vs-204 answer tells the other site whether a node
+    // exists and is the signed-in person's to see. A real navigation sends sec-fetch-mode: navigate.
+    const mode = request.headers.get('sec-fetch-mode')
+    if (mode !== null && mode !== 'navigate') return blank
     const nodeId = url.searchParams.get('id') ?? ''
     const person = who.login()
     const app = person && web.at(person, place)
     const session = person && pages.once(person, place, web.at)
     const def = deps.registry.byName('doc.read')
-    if (!app || !session || !def)
-      return inert(new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } }))
+    if (!app || !session || !def) return blank
     const found = await deps.invoke(def, session, { projectId: app.projectId, nodeId })
-    if (!found.ok || !(found.value && typeof found.value === 'object' && 'row' in found.value))
-      return inert(new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } }))
+    if (!found.ok || !(found.value && typeof found.value === 'object' && 'row' in found.value)) return blank
     const location = `/p/${app.projectId}/n/${encodeURIComponent(nodeId)}`
     return inert(new Response(null, { status: 303, headers: { location, 'cache-control': 'no-store' } }))
   }
