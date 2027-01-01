@@ -2017,8 +2017,11 @@ export const text: WebWords = {
     page: {
       versions: 'バージョン',
       dev: '開発',
+      automation: '自動化とログ',
+      trigger: '自動化',
       errors: '開いたときのエラー',
       backToDev: '開発に戻る',
+      backToAutomation: '自動化とログに戻る',
     },
     row: {
       asksForMore: '要確認',
@@ -2034,6 +2037,7 @@ export const text: WebWords = {
       waitsForYou: (n: number) => `第${n}版が確認待ち`,
       waits: (n: number) => `第${n}版は未公開`,
       errors: (n: number) => `エラー${n}件`,
+      stuck: (n: number) => `${n}件は要対応`,
     },
     openInTab: '新しいタブで開く',
     newTab: '（新しいタブで開きます）',
@@ -3529,7 +3533,8 @@ export const text: WebWords = {
       cronWrong: 'このスケジュールは読み取れないか、実行される時がありません。',
       nextTimes: (times: readonly string[]) => `今後の予定：${times.join('、')}`,
       what: '何をするか',
-      does: { call: 'URLを呼び出す', app: 'アプリを実行' },
+      call: 'URLを呼び出す',
+      appsElsewhere: 'アプリを実行するときは、そのアプリを開いて「詳細」の「自動化とログ」で追加します。',
       app: 'アプリ',
       appHint: (webhook: boolean) =>
         `公開版のバックエンド${webhook ? '' : 'のscheduled()'}を、保存した人の権限で実行します。権限は「利用」を超えません。失敗しても自動では再試行しません。`,

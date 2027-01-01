@@ -20,6 +20,7 @@ import {
   checkNoOverflow,
   connect,
   createScript,
+  dismissToasts,
   must,
   openDetails,
   removeSamples,
@@ -303,7 +304,7 @@ try {
         await answered
       }
       const entry = page.locator('#node-details').getByRole('button', { name: '後端日誌' })
-      await toPage(await openDetails(page), 'dev')
+      await toPage(await openDetails(page), 'automation')
       await entry.click()
       const dialog = page.getByRole('dialog', { name: '後端日誌' })
       const rows = dialog.locator('.app-run')
@@ -349,7 +350,7 @@ try {
       const phone = await script.open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
       await open(phone.page, `${BASE}/p/${projectId}/n/${node}`)
       await phone.page.getByRole('button', { name: '詳細資訊', exact: true }).tap()
-      await toPage(phone.page.locator('#node-details'), 'dev')
+      await toPage(phone.page.locator('#node-details'), 'automation')
       await phone.page.getByRole('button', { name: '後端日誌' }).tap()
       const sheet = phone.page.getByRole('dialog', { name: '後端日誌' })
       await sheet.locator('.app-run').filter({ hasText: 'GET /api/boom' }).first().locator('summary').tap()
@@ -370,7 +371,7 @@ try {
         .locator('#node-details')
         .getByRole('heading', { name: /第 \d+ 版/ })
         .waitFor()
-      assert((await bob.page.locator('#node-details [data-row="dev"]').count()) === 0, 'a member sees the logs')
+      assert((await bob.page.locator('#node-details [data-row="automation"]').count()) === 0, 'a member sees the logs')
       await open(bob.page, live)
 
       const plain = (await act<{ id: string }>('tree.create_node', { parentId: null, kind: 'app', title: '沒有後端' }))
@@ -386,25 +387,54 @@ try {
       const details = await openDetails(page)
       await toPage(details, 'dev')
       await details.getByRole('button', { name: '複製資料夾' }).waitFor()
-      assert(!(await entry.count()), 'an app without a server side has logs')
+      await toPage(details, 'first')
+      await details.locator('[data-row="versions"]').waitFor()
+      assert(!(await details.locator('[data-row="automation"]').count()), 'an app without a server side has logs')
     },
   )
 
-  await script.step(page, '自動化：排程執行 APP 的 scheduled()，紀錄寫明是自動化做的', async () => {
-    await page.goto(`${BASE}/p/${projectId}/automation`)
-    const main = page.getByRole('main')
-    await main.getByRole('button', { name: '新增', exact: true }).click()
-    await main.getByLabel('名稱', { exact: true }).fill('每天早上結單')
-    await main.getByLabel('呼叫網址').and(page.locator(':checked')).waitFor()
-    await main.getByLabel('網址', { exact: true }).waitFor()
-    await main.getByLabel('執行 APP').check()
-    assert((await main.getByLabel('APP', { exact: true }).inputValue()) === node, 'the only app is not picked')
-    assert((await main.getByLabel('網址', { exact: true }).count()) === 0, 'it still asks for an address')
+  /** The page of this app's details with its automations and logs. */
+  const automations = async (p: Page = page) => {
+    // Not `open`: there may be no live version, and then no frame to wait for.
+    await p.goto(`${BASE}/p/${projectId}/n/${node}`)
+    const details = await openDetails(p)
+    await toPage(details, 'automation')
+    return details
+  }
+
+  await script.step(page, '自動化在 APP 的詳細資訊：排程執行 scheduled()，紀錄和日誌都在旁邊', async () => {
+    const details = await automations()
+    await details.getByText('還沒有自動化').waitFor()
+    await details.getByRole('button', { name: '新增', exact: true }).click()
+    const form = page.getByRole('dialog', { name: '新增自動化' })
+    const name = form.getByLabel('名稱', { exact: true })
+    await name.and(page.locator(':focus')).waitFor()
+    await name.fill('填到一半')
+    await page.keyboard.press('Escape')
+    await page.getByRole('alertdialog').getByRole('button', { name: '取消' }).click()
+    await page.getByRole('alertdialog').waitFor({ state: 'hidden' })
+    await name.fill('每天早上結單')
+    for (const asked of ['網址', 'APP'])
+      assert(!(await form.getByLabel(asked, { exact: true }).count()), `it asks for ${asked}`)
     await script.shot(page, 'automation-form')
-    await main.getByRole('button', { name: '儲存' }).click()
-    await main.getByText('每天 09:00 · 執行「訂餐」').waitFor()
-    await page.getByRole('button', { name: '現在執行' }).click()
-    await page.locator('.automation-runs [data-state="done"]').waitFor()
+    await form.getByRole('button', { name: '儲存' }).click()
+    await details.getByRole('heading', { name: '每天早上結單' }).waitFor()
+    await details.getByRole('button', { name: '現在執行' }).click()
+    await details.locator('.automation-runs [data-state="done"]').waitFor()
+    await dismissToasts(page)
+    await script.shot(page, 'automation-one')
+    await details.locator('.panel-back').click()
+    await details.getByRole('button', { name: '每天早上結單' }).and(page.locator(':focus')).waitFor()
+    await details.getByText('每天 09:00').waitFor()
+    await script.shot(page, 'automation-list')
+    await details.getByRole('button', { name: '後端日誌' }).click()
+    const logs = page.getByRole('dialog', { name: '後端日誌' })
+    await logs.locator('.app-run').filter({ hasText: '排程執行' }).first().waitFor()
+    await page.keyboard.press('Escape')
+    await logs.waitFor({ state: 'hidden' })
+    await toPage(details, 'first')
+    await details.locator('[data-row="automation"]').filter({ hasText: '1 個' }).waitFor()
+    await script.shot(page, 'details')
     await open(bob.page, live)
     await shows(bob.page, '定時結單 0 9 * * *')
     const { changes } = await call<{ changes: { reason: string | null }[] }>(page, 'history.recent', { projectId })
@@ -412,56 +442,110 @@ try {
   })
 
   await script.step(page, '自動化：webhook 送到 APP 的 /api/hooks/orders，下線後寫明原因', async () => {
-    const main = page.getByRole('main')
-    await main.getByRole('button', { name: '新增', exact: true }).click()
-    await main.getByLabel('名稱', { exact: true }).fill('外面的訂單')
-    await main.getByLabel('Webhook').check()
-    await main.getByLabel('執行 APP').check()
-    await main.getByLabel('收件路徑').fill('/orders')
-    await main.getByRole('button', { name: '儲存' }).click()
-    await main.getByText('小寫英文、數字和 -，例如 payments').waitFor()
-    await main.getByLabel('收件路徑').and(page.locator(':focus')).waitFor()
-    await main.getByLabel('收件路徑').fill('orders')
-    await main.getByRole('button', { name: '儲存' }).click()
-    const url = await page.getByLabel('Webhook 網址').inputValue()
+    const details = await automations()
+    await details.getByRole('button', { name: '新增', exact: true }).click()
+    const form = page.getByRole('dialog', { name: '新增自動化' })
+    await form.getByLabel('名稱', { exact: true }).fill('外面的訂單')
+    await form.getByLabel('Webhook').check()
+    await form.getByLabel('收件路徑').fill('/orders')
+    await form.getByRole('button', { name: '儲存' }).click()
+    await form.getByText('小寫英文、數字和 -，例如 payments').waitFor()
+    await form.getByLabel('收件路徑').and(page.locator(':focus')).waitFor()
+    await form.getByLabel('收件路徑').fill('orders')
+    await form.getByRole('button', { name: '儲存' }).click()
+    const url = await details.getByLabel('Webhook 網址').inputValue()
     const sent = await fetch(url, { method: 'POST', body: '{"item":"珍奶"}' })
     assert(sent.status === 200, `answered ${sent.status}`)
-    const run = page.locator('.automation-runs [data-state="done"]')
+    const run = details.locator('.automation-runs [data-state="done"]')
     await run.click()
-    await page.getByRole('heading', { name: 'APP 的回應' }).waitFor()
-    await page.getByText('{"took":"珍奶"}').waitFor()
+    await details.getByRole('heading', { name: 'APP 的回應' }).waitFor()
+    await details.getByText('{"took":"珍奶"}').waitFor()
     await script.shot(page, 'automation-webhook')
     await act('apps.publish', { nodeId: node, buildId: null })
-    await main.getByText('APP 沒有上線的版本。自動化只執行上線的版本').first().waitFor()
+    await details.getByText('APP 沒有上線的版本。自動化只執行上線的版本').first().waitFor()
     assert((await fetch(url, { method: 'POST', body: '{}' })).status === 503, 'takes what it cannot run')
     const phone = await script.open(browser, { mobile: true, dark: true, state: await ann.context.storageState() })
-    await phone.page.goto(`${BASE}/p/${projectId}/automation`)
-    await phone.page.getByRole('button', { name: '外面的訂單', exact: true }).tap()
-    await phone.page.getByText('POST /api/hooks/orders').waitFor()
-    await checkNoOverflow(phone.page, 'main')
+    const sheet = await automations(phone.page)
+    await sheet.getByRole('button', { name: '外面的訂單', exact: true }).waitFor()
+    await checkNoOverflow(phone.page, '#node-details')
+    await script.shot(phone.page, 'automation-list-mobile-dark')
+    await sheet.getByRole('button', { name: '外面的訂單', exact: true }).tap()
+    await sheet.getByText('POST /api/hooks/orders').waitFor()
+    await checkNoOverflow(phone.page, '#node-details')
     await script.shot(phone.page, 'automation-mobile-dark')
     await phone.context.close()
     const before = (await get()).versions.find((v) => v.number === 2)
     await act('apps.publish', { nodeId: node, buildId: before?.buildId })
   })
 
-  await script.step(page, '自動化：AI 夥伴設的，清單、詳細內容和執行紀錄都寫是誰設的，擁有者關得掉', async () => {
-    const mcp = await connect(`${BASE}/mcp`, agentToken)
-    const action = { kind: 'app', nodeId: node }
-    const source = { kind: 'cron', cron: '0 18 * * *' }
-    must(await tool(mcp, 'save_trigger', { projectId, name: '晚上結單', source, action, reason: '小安要晚上也結一次' }))
-    await mcp.close()
-    await page.goto(`${BASE}/p/${projectId}/automation`)
-    const main = page.getByRole('main')
-    await main.getByText('由 Rakazo，你的 AI 夥伴 設定').waitFor()
-    await main.getByRole('button', { name: '晚上結單', exact: true }).click()
-    await page.getByText('用 小安 的權限').waitFor()
-    await page.getByRole('button', { name: '現在執行' }).click()
-    await page.locator('.automation-runs').getByText('手動 · 小安').waitFor()
-    await script.shot(page, 'automation-by-agent')
-    await main.getByRole('switch', { name: '開啟「晚上結單」' }).click()
-    await page.getByText('已暫停「晚上結單」').waitFor()
-  })
+  await script.step(
+    page,
+    '自動化：AI 夥伴設的寫是誰設的，從專案的自動化頁和通知都到得了那個 APP，關得掉、刪得掉',
+    async () => {
+      const mcp = await connect(`${BASE}/mcp`, agentToken)
+      const action = { kind: 'app', nodeId: node }
+      const source = { kind: 'cron', cron: '0 18 * * *' }
+      const made = must(
+        await tool<{ id: string }>(mcp, 'save_trigger', {
+          ...{ projectId, name: '晚上結單', source, action, reason: '小安要晚上也結一次' },
+        }),
+      )
+      await mcp.close()
+      const list = `${BASE}/p/${projectId}/automation`
+      const main = page.getByRole('main')
+      const details = page.locator('#node-details')
+      await page.goto(list)
+      await main.getByText('由 Rakazo，你的 AI 夥伴 設定').waitFor()
+      await main.getByText('每天 18:00 · 執行「訂餐」').waitFor()
+      await main.getByRole('button', { name: '新增', exact: true }).click()
+      await main.getByText('要執行 APP 的話').waitFor()
+      await main.getByLabel('網址', { exact: true }).waitFor()
+      await main.getByRole('button', { name: '取消' }).click()
+      await script.shot(page, 'automation-project')
+      await main.getByRole('link', { name: '晚上結單', exact: true }).click()
+      await details.getByRole('heading', { name: '晚上結單' }).waitFor()
+      assert(new URL(page.url()).pathname === `/p/${projectId}/n/${node}`, page.url())
+      await details.getByText('用 小安 的權限').waitFor()
+      await details.getByRole('button', { name: '現在執行' }).click()
+      await details.locator('.automation-runs').getByText('手動 · 小安').waitFor()
+      await script.shot(page, 'automation-by-agent')
+
+      // What a notification opens. Going back does not come by the list it went through.
+      await page.goto(BASE)
+      await page.goto(`${list}?show=${made.id}`)
+      await details.getByRole('heading', { name: '晚上結單' }).waitFor()
+      assert(new URL(page.url()).pathname === `/p/${projectId}/n/${node}`, page.url())
+
+      await details.locator('.panel-back').click()
+      await details.getByRole('switch', { name: '開啟「晚上結單」' }).click()
+      await page.getByText('已暫停「晚上結單」').waitFor()
+      await call(page, 'automation.pause_all', { projectId, paused: true })
+      await details.getByRole('button', { name: '全部繼續' }).click()
+      await details.getByText('這個專案的自動化全部暫停中。').waitFor({ state: 'detached' })
+      await details.getByRole('button', { name: '晚上結單', exact: true }).click()
+      await details.getByRole('button', { name: '刪除' }).click()
+      await page.getByRole('alertdialog').getByRole('button', { name: '刪除' }).click()
+      await details.getByRole('button', { name: '每天早上結單', exact: true }).waitFor()
+      assert(!(await details.getByRole('button', { name: '晚上結單', exact: true }).count()), 'it is still listed')
+
+      // One whose app is deleted is the project's again, and can be given another.
+      const { id: old } = await act<{ id: string }>('tree.create_node', {
+        parentId: null,
+        kind: 'app',
+        title: '舊訂餐',
+      })
+      const lost = { kind: 'app', nodeId: old }
+      await call(page, 'automation.save', { projectId, name: '舊的結單', source, action: lost })
+      await act('tree.delete_node', { nodeId: old })
+      await page.goto(list)
+      await main.getByText('執行已刪除的 APP').waitFor()
+      await main.getByRole('button', { name: '舊的結單', exact: true }).click()
+      await page.getByRole('complementary', { name: '舊的結單' }).getByRole('button', { name: '編輯' }).click()
+      await main.getByLabel('APP', { exact: true }).selectOption({ label: '訂餐' })
+      await main.getByRole('button', { name: '儲存' }).click()
+      await main.getByRole('link', { name: '舊的結單', exact: true }).and(page.locator(':focus')).waitFor()
+    },
+  )
 
   await script.step(page, '設定 → 終端機：看得到後端能不能執行，開關就在下面，關掉馬上寫明', async () => {
     await page.goto(`${BASE}/admin/terminal`)

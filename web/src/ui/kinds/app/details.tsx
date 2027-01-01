@@ -3,12 +3,14 @@ import { useEffect } from 'react'
 import './app.css'
 import { canSeeHistory, type Project } from '../../../domain'
 import { text } from '../../../text'
+import { stuckIn, type Trigger } from '../../automation/listing'
 import { relativeTime } from '../../format'
 import { DetailsAction } from '../../main/Details'
 import { useDrillDown } from '../../main/detailsPages'
 import { leaveDetails, openHistory } from '../../overlays'
 import { ActorAvatar } from '../../parts'
 import { AccessPage } from './AccessPage'
+import { AutomationPages, useAppAutomations } from './Automations'
 import { type AccessControl, useAccess } from './access'
 import { addressOf, startOf } from './address'
 import { DevPage, ErrorsPage } from './Dev'
@@ -29,7 +31,8 @@ export default function Details() {
 }
 
 function Body({ store, project, developer, owner }: Opened) {
-  const { app, connections, preview, page } = useAppState(store)
+  const { app, connections, preview, page, trigger } = useAppState(store)
+  const automations = useAppAutomations(store, developer)
   const choosing = useChoosing(store)
   const access = useAccess(store)
   const { root, go } = useDrillDown<Page>(page, (to) => store.say({ page: to }), pageAbove)
@@ -45,12 +48,14 @@ function Body({ store, project, developer, owner }: Opened) {
       // Until the connections are read, what they would list is not known.
       reach: reachShown || (app.connects && !connections),
       versions: developer,
+      automation: automations.shown || (developer && !automations.ready),
+      trigger: developer && (!automations.ready || automations.triggers.some((v) => v.id === trigger)),
       dev: developer,
       errors: developer && app.runtimeErrors.length > 0,
     }[page]
   useEffect(() => {
-    if (gone) store.say({ page: null })
-  }, [gone, store])
+    if (gone) store.say({ page: pageAbove(page) })
+  }, [gone, page, store])
 
   if (!app) return null
   const { live, latest, building } = app
@@ -82,6 +87,7 @@ function Body({ store, project, developer, owner }: Opened) {
           go={go}
           reach={reachShown ? reach : null}
           live={live}
+          automations={automations.shown ? automations.triggers : null}
         />
       ) : page === 'access' && owner && access ? (
         <AccessPage control={access} store={store} />
@@ -92,6 +98,8 @@ function Body({ store, project, developer, owner }: Opened) {
           <BuildProblems store={store} />
           <VersionsPage store={store} owner={owner} choosing={choosing} />
         </>
+      ) : (page === 'automation' || page === 'trigger') && developer ? (
+        <AutomationPages store={store} project={project} automations={automations} page={page} go={go} />
       ) : page === 'dev' && developer ? (
         <DevPage store={store} onErrors={() => go('errors')} />
       ) : page === 'errors' && developer ? (
@@ -112,6 +120,7 @@ function First({
   go,
   reach,
   live,
+  automations,
 }: {
   store: AppStore
   project: Project
@@ -122,12 +131,15 @@ function First({
   /** null: the app connects to nothing. */
   reach: ReturnType<typeof reachOfApp> | null
   live: NonNullable<ReturnType<AppStore['get']>['app']>['live']
+  /** null: it has none, and nothing that could run by itself. */
+  automations: readonly Trigger[] | null
 }) {
   const { app, connections, preview } = useAppState(store)
   if (!app) return null
   const connect = reach ? reachNeed(reach.rows, connections, owner) : null
   const versions = developer ? versionsNeed(app) : null
   const errors = app.runtimeErrors.length
+  const stuck = stuckIn(automations ?? [])
   const asks = owner && access?.access.asksForMore
   return (
     <>
@@ -192,6 +204,17 @@ function First({
               more
               onPress={() => go('versions')}
             />
+            {automations ? (
+              <DetailsAction
+                row="automation"
+                icon={<AinaIcon name="bolt" />}
+                label={t.page.automation}
+                value={stuck ? t.row.stuck(stuck) : automations.length ? t.row.count(automations.length) : undefined}
+                warn={stuck > 0}
+                more
+                onPress={() => go('automation')}
+              />
+            ) : null}
             <DetailsAction
               row="dev"
               icon={<AinaIcon name="code" />}

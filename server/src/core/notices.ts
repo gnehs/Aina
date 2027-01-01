@@ -7,7 +7,7 @@ import type { AgentFace } from './avatar'
 import type { NodeId, ProjectId, TriggerId } from './ids'
 
 /** The page of an app's details that a press opens. */
-export type AppPage = 'versions' | 'errors' | 'dev'
+export type AppPage = 'versions' | 'errors' | 'automation'
 
 type Rule = {
   /** What the person has to be in the project for it to show: the same as where it is shown otherwise. */
@@ -31,7 +31,7 @@ export const noticeRules = {
   automation_failed: { role: 'develop' },
   build_failed: { role: 'develop', page: 'versions' },
   app_error: { role: 'develop', page: 'errors' },
-  backend_failed: { role: 'develop', page: 'dev' },
+  backend_failed: { role: 'develop', page: 'automation' },
 } as const satisfies Record<string, Rule>
 
 type AppNode = { readonly nodeId: NodeId; readonly title: string; readonly icon: string | null }

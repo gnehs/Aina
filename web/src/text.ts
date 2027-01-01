@@ -1955,8 +1955,11 @@ export const text = {
     page: {
       versions: '版本',
       dev: '開發',
+      automation: '自動化和日誌',
+      trigger: '自動化',
       errors: '打開時的錯誤',
       backToDev: '回到開發',
+      backToAutomation: '回到自動化和日誌',
     },
     /** Beside a row of the first page: how it stands, or what waits to be done there. Kept short. */
     row: {
@@ -1973,6 +1976,7 @@ export const text = {
       waitsForYou: (n: number) => `第 ${n} 版等你`,
       waits: (n: number) => `第 ${n} 版還沒上線`,
       errors: (n: number) => `${n} 個錯誤`,
+      stuck: (n: number) => `${n} 個要處理`,
     },
     openInTab: '在新分頁開啟',
     install: {
@@ -3357,7 +3361,8 @@ export const text = {
       cronWrong: '看不懂這個排程，或它永遠不會發生。',
       nextTimes: (times: readonly string[]) => `接下來：${times.join('、')}`,
       what: '做什麼',
-      does: { call: '呼叫網址', app: '執行 APP' },
+      call: '呼叫網址',
+      appsElsewhere: '要執行 APP 的話，打開那個 APP，到「詳細資訊」的「自動化和日誌」新增。',
       app: 'APP',
       appHint: (webhook: boolean) =>
         `執行上線版本的後端${webhook ? '' : '裡的 scheduled()'}，用儲存的人的權限，不會超過「使用」。失敗不會自動再試。`,

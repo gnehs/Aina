@@ -1,4 +1,4 @@
-/* A project's automations. Loaded with the components that use it. */
+/* A project's automations, on their own page and in the details of an app. Loaded with the components that use it. */
 
 .automation-head {
   display: flex;
@@ -57,6 +57,7 @@
 /* The list */
 
 .automation-list {
+  container: automations / inline-size;
   margin: 12px 0 0;
   padding: 0;
   list-style: none;
@@ -120,7 +121,9 @@
   font: inherit;
   font-size: 15px;
   font-weight: 500;
+  color: inherit;
   text-align: start;
+  text-decoration: none;
   overflow-wrap: anywhere;
   cursor: pointer;
 
@@ -186,7 +189,8 @@
   }
 }
 
-@container main (max-width: 600px) {
+/* On a phone, and in the details of an app. */
+@container automations (max-width: 550px) {
   .automation-item {
     grid-template-columns: 18px minmax(0, 1fr) auto;
 

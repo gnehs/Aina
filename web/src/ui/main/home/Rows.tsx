@@ -20,6 +20,7 @@ import { type ToolNow, useToolsNow } from '../../../state/tools'
 import { addUploads } from '../../../state/uploads'
 import { useWorkspace } from '../../../state/workspace'
 import { text } from '../../../text'
+import { stuckIn } from '../../automation/listing'
 import { isShown } from '../../calendar/choices'
 import { hidden, useHidden } from '../../calendar/useHidden'
 import { carriesFiles, readDrop } from '../../files/drop'
@@ -234,11 +235,8 @@ function Automations({ projectId }: { projectId: ProjectId }) {
     let live = true
     api.call('automation.list', { projectId }).then(
       ({ triggers }) => {
-        // One that someone switched off is as they want it.
-        const off = (t: (typeof triggers)[number]) =>
-          t.paused === 'person' || t.paused === 'agent' || t.standing?.code === 'project_paused'
-        const stuck = triggers.filter((t) => !off(t) && (t.standing || t.lastRun?.state === 'failed')).length
-        if (live) setCount(triggers.length ? text.automation.card(triggers.length, stuck) : text.automation.empty)
+        if (live)
+          setCount(triggers.length ? text.automation.card(triggers.length, stuckIn(triggers)) : text.automation.empty)
       },
       () => live && setCount(''),
     )

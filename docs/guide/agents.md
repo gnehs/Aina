@@ -112,7 +112,10 @@ You don’t have to teach your agent how to use Aina. Instructions for building 
 
 ## Automation
 
-Open “Automation” from the project menu. You need the Developer role to see it.
+You need the Developer role to see automations. Where they are depends on what they do:
+
+- **Run an app**: open the app, then “Details → Automation and logs”. That page also has the app’s backend logs. It’s there once the app has a backend.
+- **Call a URL**: open “Automation” from the project menu. This page also lists the ones that run apps. Pressing one of those opens it in its app.
 
 - **Schedules** use cron. Each has its own time zone, `Asia/Taipei` by default. If the previous run hasn’t finished, the next one is skipped. Runs missed while the server was off are made up for with one run at most after it starts.
 - **Webhooks** have the URL `<the first address under “Settings → Address and proxy”>/hooks/<id>/<secret>`. If there’s a reverse proxy, VPN or WAF in front, let the other service reach `/hooks/`. You can keep the other paths blocked. The URL itself is a secret, so don’t let the proxy write the full path to logs others can read. A request can be at most 256 KB, and there can be 60 a minute.

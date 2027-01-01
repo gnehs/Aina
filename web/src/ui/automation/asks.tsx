@@ -9,7 +9,7 @@ import { useState } from 'react'
 import { api } from '../../api/client'
 import type { ProjectId } from '../../domain'
 import { text } from '../../text'
-import type { Act } from './AutomationPage'
+import type { Act } from './listing'
 
 const t = text.automation
 

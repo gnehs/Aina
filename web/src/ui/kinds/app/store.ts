@@ -18,9 +18,10 @@ export type Version = App['versions'][number]
 export type Connections = Output<'apps.connections'>
 export type Connection = Connections['connections'][number]
 
-export type Page = 'access' | 'reach' | 'versions' | 'dev' | 'errors'
+export type Page = 'access' | 'reach' | 'versions' | 'automation' | 'trigger' | 'dev' | 'errors'
 /** Where a page's way back leads. */
-export const pageAbove = (page: Page): Page | null => (page === 'errors' ? 'dev' : null)
+export const pageAbove = (page: Page): Page | null =>
+  page === 'errors' ? 'dev' : page === 'trigger' ? 'automation' : null
 
 const POLL_MS = 4000
 const BUILDING_POLL_MS = 1000
@@ -35,6 +36,8 @@ type State = {
   readonly firstLive: boolean
   /** The page of its details that is shown. null: the first one. */
   readonly page: Page | null
+  /** The automation the page 'trigger' is about. It stays when that page closes, for the way back to find its line. */
+  readonly trigger: string | null
   /** The dialog that says how to add it to a home screen is open (InstallApp.tsx). */
   readonly installing: boolean
   /** What they are asked about going back to, with the data (Rewind.tsx). It stays that one while they decide. */
@@ -56,12 +59,12 @@ const leftIn = (nodeId: NodeId) => {
 function createStore(projectId: ProjectId, nodeId: NodeId) {
   let state: State = {
     ...{ app: null, connections: null, failed: false, preview: null },
-    ...{ firstLive: false, page: null, installing: false, rewinding: null, leftAlone: leftIn(nodeId) },
+    ...{ firstLive: false, page: null, trigger: null, installing: false, rewinding: null, leftAlone: leftIn(nodeId) },
   }
   const listeners = new Set<() => void>()
   let latest = 0
   /** What its page opens with. Another page asked for it, and what that one shows goes when it closes. */
-  let first: Partial<Pick<State, 'preview' | 'page'>> = {}
+  let first: Partial<Pick<State, 'preview' | 'page' | 'trigger'>> = {}
   /** The page about to open was asked for by a press that names its control, which takes the focus there. */
   let aimed = false
   let timer: ReturnType<typeof setTimeout> | undefined

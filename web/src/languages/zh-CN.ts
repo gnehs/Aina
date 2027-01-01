@@ -1955,8 +1955,11 @@ export const text: WebWords = {
     page: {
       versions: '版本',
       dev: '开发',
+      automation: '自动化和日志',
+      trigger: '自动化',
       errors: '打开时的错误',
       backToDev: '回到开发',
+      backToAutomation: '回到自动化和日志',
     },
     /** Beside a row of the first page: how it stands, or what waits to be done there. Kept short. */
     row: {
@@ -1973,6 +1976,7 @@ export const text: WebWords = {
       waitsForYou: (n: number) => `第 ${n} 版等你`,
       waits: (n: number) => `第 ${n} 版还没上线`,
       errors: (n: number) => `${n} 个错误`,
+      stuck: (n: number) => `${n} 个要处理`,
     },
     openInTab: '在新标签页打开',
     install: {
@@ -3357,7 +3361,8 @@ export const text: WebWords = {
       cronWrong: '看不懂这个定时任务，或它永远不会发生。',
       nextTimes: (times: readonly string[]) => `接下来：${times.join('、')}`,
       what: '做什么',
-      does: { call: '调用网址', app: '运行 APP' },
+      call: '调用网址',
+      appsElsewhere: '要运行 APP 的话，打开那个 APP，到“详细信息”的“自动化和日志”添加。',
       app: 'APP',
       appHint: (webhook: boolean) =>
         `运行上线版本的后端${webhook ? '' : '里的 scheduled()'}，用保存的人的权限，不会超过“使用”。失败不会自动再试。`,

@@ -338,7 +338,7 @@
   }
 
   /* A list of rows that starts a page has nothing to be told apart from. */
-  & > .details-actions:first-of-type:not(.app-live + *) {
+  & > .details-actions:first-of-type:not(:is(.app-live, .app-automations) + *) {
     padding-block-start: 0;
     border-block-start: 0;
   }
@@ -463,6 +463,17 @@
 
   & > .app-actions {
     margin-block-start: 4px;
+  }
+}
+
+.app-automations {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+
+  & > :is(.automation-list, .aina-notice) {
+    justify-self: stretch;
+    margin: 0;
   }
 }
 

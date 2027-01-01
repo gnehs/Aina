@@ -1,4 +1,6 @@
 import { AinaIcon, Button, IconButton, Loading } from '@aina/ui'
+import '../../styles/auth.css'
+import '../../styles/automation.css'
 import { useEffect, useState } from 'react'
 import { api } from '../../api/client'
 import type { Output } from '../../api/contract'
@@ -8,7 +10,8 @@ import { text } from '../../text'
 import { absoluteTime, comingTime } from '../format'
 import { Field } from '../main/Details'
 import { Confirm, CopyField } from '../share/parts'
-import { type Act, type Trigger, Trouble, useWho, whenOf } from './AutomationPage'
+import type { Act, Trigger } from './listing'
+import { Trouble, useWho, whenOf } from './TriggerRow'
 
 type Run = Output<'automation.runs'>['runs'][number]
 type Detail = Output<'automation.run_detail'>
@@ -67,7 +70,7 @@ export function TriggerDetails({
         ) : null}
         {action.kind === 'app' ? (
           <>
-            <Field label={t.form.what}>{t.runsApp(action.title)}</Field>
+            {action.title === null ? <Field label={t.form.what}>{t.runsApp(null)}</Field> : null}
             {action.hook ? (
               <Field label={t.form.hook}>
                 <span>POST /api/hooks/{action.hook}</span>

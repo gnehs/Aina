@@ -2032,8 +2032,11 @@ export const text: WebWords = {
     page: {
       versions: 'Versions',
       dev: 'Development',
+      automation: 'Automation and logs',
+      trigger: 'Automation',
       errors: 'Errors',
       backToDev: 'Back to development',
+      backToAutomation: 'Back to automation and logs',
     },
     row: {
       asksForMore: 'Please review',
@@ -2049,6 +2052,7 @@ export const text: WebWords = {
       waitsForYou: (n: number) => `v${n} is waiting`,
       waits: (n: number) => `v${n} not live`,
       errors: (n: number) => count(n, 'error'),
+      stuck: (n: number) => (n === 1 ? '1 needs attention' : `${n} need attention`),
     },
     openInTab: 'Open in new tab',
     newTab: ' (opens in a new tab)',
@@ -3528,7 +3532,8 @@ export const text: WebWords = {
       cronWrong: 'This schedule isn’t valid, or never happens.',
       nextTimes: (times: readonly string[]) => `Next: ${times.join(', ')}`,
       what: 'What to do',
-      does: { call: 'Call a URL', app: 'Run an app' },
+      call: 'Call a URL',
+      appsElsewhere: 'To run an app, open the app and add it in “Details”, under “Automation and logs”.',
       app: 'App',
       appHint: (webhook: boolean) =>
         `Runs ${webhook ? 'the backend' : 'scheduled() in the backend'} of the live version, with the permissions of whoever saved this, up to the User role. It isn’t retried if it fails.`,

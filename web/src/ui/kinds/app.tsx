@@ -54,7 +54,7 @@ function Stage({ store, project, developer, owner }: Opened) {
       return {
         id: page,
         title: titles[page],
-        back: above === 'dev' ? t.page.backToDev : text.details.back,
+        back: above === 'dev' ? t.page.backToDev : above ? t.page.backToAutomation : text.details.back,
         onBack: () => store.say({ page: above }),
       }
     }, [page, store]),

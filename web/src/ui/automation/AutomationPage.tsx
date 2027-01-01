@@ -2,34 +2,27 @@ import { AinaIcon, Button, Loading } from '@aina/ui'
 import '../../styles/auth.css'
 import '../../styles/automation.css'
 import '../../styles/passwords.css'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { type ComponentProps, useEffect, useRef, useState } from 'react'
 import { api } from '../../api/client'
-import type { Output } from '../../api/contract'
-import { can, isReadOnly, type Project } from '../../domain'
-import { notify, reportFailure } from '../../state/feedback'
-import { linkAnswered, useRoute } from '../../state/router'
+import { can, isReadOnly, type NodeId, type Project, type ProjectId } from '../../domain'
+import { reportFailure } from '../../state/feedback'
+import { hrefOf, linkAnswered, navigate, useRoute } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
-import { dataAttrs } from '../dom'
-import { absoluteTime, comingTime } from '../format'
+import { storeOf } from '../kinds/app/store'
 import { EmptyHero } from '../main/EmptyHero'
 import { RecentChanges } from '../main/RecentChanges'
 import { Fold } from '../parts'
 import { PasswordsLink } from '../passwords/PasswordsLink'
+import { useUnsaved } from '../unsaved'
 import { SiteAsk, StoppedAsk } from './asks'
+import { type Act, appOf, type Listing, type Trigger, useListing } from './listing'
 import { SidePanel } from './SidePanel'
-import { scheduleText } from './schedule'
 import { TriggerDetails } from './TriggerDetails'
 import { TriggerForm } from './TriggerForm'
-
-export type Listing = Output<'automation.list'>
-export type Trigger = Listing['triggers'][number]
-/** Runs one change, says what came of it and shows the page as it is afterwards. Whether it worked. */
-export type Act = (work: () => Promise<unknown>, done?: string) => Promise<boolean>
+import { TriggerRow } from './TriggerRow'
 
 const t = text.automation
-/** How often what ran by itself shows up. */
-const againMs = 5_000
 
 export default function AutomationPage() {
   const route = useRoute()
@@ -52,56 +45,26 @@ const PANEL = 'automation-details'
 const rowId = (id: string) => `trigger-${id}`
 
 function Automations({ project, show }: { project: Project; show: string | undefined }) {
-  const [listing, setListing] = useState<Listing | 'failed' | null>(null)
+  const { listing, load, start, act, busy } = useListing(project.id)
   const [editing, setEditing] = useState<Trigger | 'new' | null>(null)
   const [chosen, setChosen] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   const readOnly = isReadOnly(project)
   const add = useRef<HTMLButtonElement>(null)
 
-  const load = useCallback(async () => {
-    setListing(await api.call('automation.list', { projectId: project.id }))
-  }, [project.id])
-  const start = useCallback(() => {
-    load().catch((error) => {
-      setListing((was) => was ?? 'failed')
-      reportFailure(error)
-    })
-  }, [load])
-  useEffect(() => {
-    start()
-    const timer = setInterval(() => {
-      // The next round asks again; one that failed is no news.
-      if (!document.hidden) load().catch(() => {})
-    }, againMs)
-    return () => clearInterval(timer)
-  }, [load, start])
-
-  const act: Act = async (work, done) => {
-    setBusy(true)
-    try {
-      await work()
-      if (done) notify(done, { type: 'success' })
-      await load()
-      return true
-    } catch (error) {
-      reportFailure(error)
-      return false
-    } finally {
-      setBusy(false)
-    }
-  }
-
   const listed = listing !== null && listing !== 'failed'
-  // A notification leads here: what it is about opens. One that is gone leaves the list.
+  const triggers = listing && listing !== 'failed' ? listing.triggers : []
+  const about = triggers.find((v) => v.id === show)
+  const askedApp = about ? appOf(about) : null
+  // A notification leads here: what it is about opens, here or at its app. One that is gone leaves the list.
   useEffect(() => {
     if (!show || !listed) return
+    if (askedApp) return openAtApp(project.id, askedApp, show, { replace: true })
     setChosen(show)
     linkAnswered()
-  }, [show, listed])
+  }, [show, listed, askedApp, project.id])
 
-  const triggers = listing && listing !== 'failed' ? listing.triggers : []
-  const found = triggers.find((v) => v.id === chosen) ?? null
+  // One that was given another app is that app's from then on.
+  const found = triggers.find((v) => v.id === chosen && appOf(v) === null) ?? null
   // Kept while a drawer slides away with it.
   const [shown, setShown] = useState<Trigger | null>(null)
   if (found && found !== shown) setShown(found)
@@ -129,7 +92,7 @@ function Automations({ project, show }: { project: Project; show: string | undef
   if (editing) {
     return (
       <div className="main-scroll">
-        <TriggerForm
+        <FormPage
           project={project}
           trigger={editing === 'new' ? null : editing}
           onClose={(saved) => {
@@ -202,8 +165,15 @@ function Automations({ project, show }: { project: Project; show: string | undef
                   key={trigger.id}
                   project={project}
                   trigger={trigger}
-                  open={chosen === trigger.id}
-                  onOpen={(o) => setChosen(o ? trigger.id : null)}
+                  open={found?.id === trigger.id}
+                  name={
+                    <Name
+                      project={project}
+                      trigger={trigger}
+                      open={found?.id === trigger.id}
+                      onOpen={(o) => setChosen(o ? trigger.id : null)}
+                    />
+                  }
                   act={act}
                   busy={busy}
                   readOnly={readOnly}
@@ -272,6 +242,68 @@ function Automations({ project, show }: { project: Project; show: string | undef
   )
 }
 
+/** To its page in the details of the app it runs (kinds/app/Automations.tsx). */
+function openAtApp(projectId: ProjectId, nodeId: NodeId, trigger: string, how?: { replace: true }) {
+  storeOf(projectId, nodeId).openWith({ page: 'trigger', trigger })
+  navigate({ name: 'node', projectId, nodeId }, how)
+}
+
+/** One that runs an app leads to that app. Any other opens beside the list. */
+function Name({
+  project,
+  trigger,
+  open,
+  onOpen,
+}: {
+  project: Project
+  trigger: Trigger
+  open: boolean
+  onOpen: (open: boolean) => void
+}) {
+  const app = appOf(trigger)
+  if (app)
+    return (
+      <a
+        id={rowId(trigger.id)}
+        className="automation-name"
+        // In a tab of its own this page opens first, and leads on to the app.
+        href={hrefOf({ name: 'automation', projectId: project.id, show: trigger.id })}
+        onClick={(e) => {
+          if (e.metaKey || e.ctrlKey || e.shiftKey) return
+          e.preventDefault()
+          openAtApp(project.id, app, trigger.id)
+        }}
+      >
+        {trigger.name}
+      </a>
+    )
+  return (
+    <button
+      type="button"
+      id={rowId(trigger.id)}
+      className="automation-name"
+      aria-expanded={open}
+      aria-controls={open ? PANEL : undefined}
+      onClick={() => onOpen(!open)}
+    >
+      {trigger.name}
+    </button>
+  )
+}
+
+/** The form in place of the list. Going anywhere else asks first. */
+function FormPage(form: Omit<ComponentProps<typeof TriggerForm>, 'app' | 'onDirty'>) {
+  const [dirty, setDirty] = useState(false)
+  const [question] = useUnsaved(dirty)
+  return (
+    <div className="page automation-form">
+      {question}
+      <h1 className="page-title">{form.trigger ? t.form.editTitle : t.form.newTitle}</h1>
+      <TriggerForm {...form} app={null} onDirty={setDirty} />
+    </div>
+  )
+}
+
 /** What waits for the person reading this: a yes, or a choice of what starts again. */
 function Asks({ project, listing, act, busy }: { project: Project; listing: Listing; act: Act; busy: boolean }) {
   const { triggers, manages } = listing
@@ -291,108 +323,5 @@ function Asks({ project, listing, act, busy }: { project: Project; listing: List
         />
       ))}
     </>
-  )
-}
-
-export const whenOf = ({ source }: Trigger) =>
-  source.kind === 'cron' ? scheduleText(source.cron, source.timezone) : t.sources.webhook
-
-/** Its name, and for an agent whose it is. */
-export function useWho() {
-  const me = useWorkspace((s) => s.me?.id)
-  return ({ name, owner }: Trigger['savedBy']): string =>
-    owner ? text.history.agentOf(name, owner.id === me ? null : owner.name) : name
-}
-
-export const whatOf = ({ action }: Trigger) =>
-  action.kind === 'app' ? t.runsApp(action.title) : t.calls(action.method, URL.parse(action.url)?.host ?? action.url)
-
-const pausedCodes: readonly string[] = ['paused', 'project_paused']
-/** Someone has yet to say yes, or said no: nothing is broken. */
-const askedCodes: readonly string[] = ['needs_site', 'app_shut_off']
-
-/** What keeps it from running, or what went wrong the last time. That it is switched off, its switch says. */
-export function Trouble({ trigger }: { trigger: Trigger }) {
-  const { standing, lastRun } = trigger
-  if (standing && pausedCodes.includes(standing.code)) return null
-  const asked = standing !== null && askedCodes.includes(standing.code)
-  const words = standing
-    ? standing.message
-    : lastRun?.state === 'failed' && lastRun.problem
-      ? t.lastFailed(absoluteTime(lastRun.endedAt ?? lastRun.createdAt), lastRun.problem.message)
-      : null
-  if (words === null) return null
-  return (
-    <span className="automation-trouble" {...dataAttrs({ 'data-asked': asked })}>
-      <AinaIcon name={asked ? 'clock-circle' : 'danger-circle'} />
-      <span>{words}</span>
-    </span>
-  )
-}
-
-/** What it is, when it runs next, and whether it is on. The rest is beside the list. */
-function TriggerRow({
-  project,
-  trigger,
-  open,
-  onOpen,
-  act,
-  busy,
-  readOnly,
-}: {
-  project: Project
-  trigger: Trigger
-  open: boolean
-  onOpen: (open: boolean) => void
-  act: Act
-  busy: boolean
-  readOnly: boolean
-}) {
-  const { source, standing, paused, savedBy } = trigger
-  const who = useWho()
-  const [next] = source.kind === 'cron' && !standing ? source.next : []
-  return (
-    <li className="automation-item" {...dataAttrs({ 'data-open': open, 'data-off': paused !== null })}>
-      <AinaIcon name={source.kind === 'cron' ? 'alarm' : 'bolt'} />
-      <span className="automation-words">
-        <button
-          type="button"
-          id={rowId(trigger.id)}
-          className="automation-name"
-          aria-expanded={open}
-          aria-controls={open ? PANEL : undefined}
-          onClick={() => onOpen(!open)}
-        >
-          {trigger.name}
-        </button>
-        <span className="automation-what">
-          {whenOf(trigger)} · {whatOf(trigger)}
-        </span>
-        {savedBy.kind === 'agent' ? <span className="automation-what">{t.setBy(who(savedBy))}</span> : null}
-        <Trouble trigger={trigger} />
-      </span>
-      {next ? <span className="automation-next">{t.next(comingTime(next))}</span> : null}
-      <input
-        type="checkbox"
-        // biome-ignore lint/a11y/useAriaPropsForRole: a checkbox says itself whether it is checked
-        role="switch"
-        className="aina-switch"
-        checked={paused === null}
-        disabled={busy || readOnly}
-        aria-label={t.enabledOf(trigger.name)}
-        onChange={(e) => {
-          const on = e.currentTarget.checked
-          void act(
-            () =>
-              api.call('automation.set_paused', {
-                projectId: project.id,
-                triggerIds: [trigger.id],
-                paused: !on,
-              }),
-            on ? t.resumed(trigger.name) : t.paused(trigger.name),
-          )
-        }}
-      />
-    </li>
   )
 }

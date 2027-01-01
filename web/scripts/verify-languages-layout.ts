@@ -611,6 +611,11 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
       },
     }),
   )
+  const [, , ofApp, , appId] = (paths.app ?? '').split('/')
+  await call(mine, 'automation.save', {
+    ...{ projectId: ofApp, name: `Close the orders of the day ${width}`, source: { kind: 'webhook' } },
+    action: { kind: 'app', nodeId: appId, hook: 'orders' },
+  })
   await mine.goto(base + (paths.app ?? '/'))
   await settle(mine)
   const column = mine.locator('#node-details')
@@ -629,18 +634,29 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
   }
   await column.locator('[data-row="versions"]').waitFor()
   await look('app-details')
-  for (const name of ['access', 'reach', 'versions', 'dev', 'errors'] as const) {
+  for (const name of ['access', 'reach', 'versions', 'automation', 'dev', 'errors'] as const) {
     // The page about errors is one step further in, from the one about development.
     if (name === 'errors') await column.locator('[data-row="dev"]').click()
     await column.locator(`[data-row="${name}"]`).click()
     await column.locator(`.panel-head[data-page="${name}"]`).waitFor()
     await look(`app-${name}`)
-    if (name === 'dev') {
+    if (name === 'automation') {
+      await column.locator('.automation-name').first().waitFor()
       await column.getByRole('button', { name: t.app.logs.title, exact: true }).click()
       await mine.locator('.app-run summary').first().click()
       await look('app-logs')
       await mine.keyboard.press('Escape')
       await mine.locator('.app-run').first().waitFor({ state: 'detached' })
+      await column.getByRole('button', { name: t.automation.add, exact: true }).click()
+      await mine.getByRole('dialog').getByLabel('Webhook').check()
+      await look('app-automation-form')
+      await mine.keyboard.press('Escape')
+      await mine.getByRole('alertdialog').getByRole('button', { name: t.discard.confirm, exact: true }).click()
+      await mine.locator('.automation-form').waitFor({ state: 'detached' })
+      await column.locator('.automation-name').first().click()
+      await column.locator('.automation-actions').waitFor()
+      await look('app-trigger')
+      await back()
     }
     while (await head.getAttribute('data-page')) await back()
   }

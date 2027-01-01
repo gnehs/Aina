@@ -18,7 +18,7 @@
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "4e49d283.7beec56c"
+    "": "5735c3d6.1bec28dc"
   },
   "docs/guide/ja/browser.md": {
     "": "e4d49313.a99f9c0b"
@@ -39,7 +39,7 @@
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "4e49d283.0fea1cb8"
+    "": "5735c3d6.cf3b1744"
   },
   "docs/guide/zh-TW/browser.md": {
     "": "e4d49313.382599d6"
@@ -819,16 +819,15 @@
     "app.logs.errors": "651fe7c2.b5df2656",
     "app.notice": "dfef847d.2c2a853b",
     "app.packages": "1529cdd0.378ce403",
-    "app.page": "03f24a12.e6747046",
+    "app.page": "9925cfcb.e153038b",
     "app.reach": "295f245d.cc557e89",
     "app.reach.state": "55d2ac18.1cf769f5",
     "app.rewind": "1eb4e63f.49ac37b3",
-    "app.row": "e7227a45.f919d6f5",
+    "app.row": "84f98633.992cec8a",
     "app.sites": "c3c8e203.f5be2072",
     "app.standing": "805659e9.52a82018",
     "automation": "271343cc.80dc99c3",
-    "automation.form": "7ea61b05.c452ee3f",
-    "automation.form.does": "a073318e.44cdfd2b",
+    "automation.form": "14705e06.c8af1b90",
     "automation.runSources": "44f398de.e6afda3f",
     "automation.schedule.presets": "21888cc8.d8f8c289",
     "automation.schedule.said": "3ed10994.59d94fa0",
@@ -1083,16 +1082,15 @@
     "app.logs.errors": "651fe7c2.8dfdeb96",
     "app.notice": "dfef847d.ba42ca02",
     "app.packages": "1529cdd0.2e17a513",
-    "app.page": "03f24a12.2d71d928",
+    "app.page": "9925cfcb.16e94321",
     "app.reach": "295f245d.22ccd5c2",
     "app.reach.state": "55d2ac18.40c02820",
     "app.rewind": "1eb4e63f.6d439836",
-    "app.row": "e7227a45.6beb126a",
+    "app.row": "84f98633.58fa82d7",
     "app.sites": "c3c8e203.071cb687",
     "app.standing": "805659e9.55c6e7c2",
     "automation": "271343cc.3c14fa07",
-    "automation.form": "7ea61b05.d235cf68",
-    "automation.form.does": "a073318e.ab18e5ea",
+    "automation.form": "14705e06.55fad7a9",
     "automation.runSources": "44f398de.5fdb46e0",
     "automation.schedule.presets": "21888cc8.608134d4",
     "automation.schedule.said": "3ed10994.94ccdf56",

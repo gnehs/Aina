@@ -681,7 +681,7 @@ export async function openDetails(page: Page): Promise<Locator> {
   return details
 }
 
-export type DetailsPage = 'first' | 'access' | 'reach' | 'versions' | 'dev' | 'errors'
+export type DetailsPage = 'first' | 'access' | 'reach' | 'versions' | 'automation' | 'dev' | 'errors'
 
 /** Goes to a page of an APP's details, from whichever one is shown, by the way a person would. */
 export async function toPage(details: Locator, to: DetailsPage): Promise<void> {
