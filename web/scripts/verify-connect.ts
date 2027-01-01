@@ -31,7 +31,7 @@ import { join } from 'node:path'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { type Browser, chromium, type Page } from 'playwright'
-import { atRest, pressConnect, removeSamples } from './harness'
+import { atRest, checkIconsOpaque, pressConnect, removeSamples } from './harness'
 import { closeSettings, openSettings, settingsDialog } from './settings'
 
 const WEB = new URL('..', import.meta.url).pathname
@@ -138,13 +138,9 @@ async function checkLooks(page: Page): Promise<void> {
       const r = el.getBoundingClientRect()
       if (r.width && r.right > window.innerWidth + 1) out.push(`${el.tagName}.${el.className} overflows`)
     }
-    for (const svg of document.querySelectorAll('svg')) {
-      for (let el: Element | null = svg; el; el = el.parentElement) {
-        if (Number(getComputedStyle(el).opacity) < 1) out.push(`translucent icon in ${el.className}`)
-      }
-    }
     return out.slice(0, 5)
   })
+  problems.push(...(await checkIconsOpaque(page)))
   assert(problems.length === 0, problems.join('; '))
 }
 
