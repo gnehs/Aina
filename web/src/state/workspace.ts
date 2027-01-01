@@ -399,15 +399,9 @@ async function basisWhileNamed({ projectId, id, title }: TreeNode): Promise<numb
   return tree.basis
 }
 
-/** The first read of each tree, for whoever asks for it while it is on its way. */
-const firstReads = new Map<ProjectId, Promise<void>>()
-
-export function loadTree(projectId: ProjectId, answered?: Apply): Promise<void> {
-  const first = !state.trees[projectId]
-  if (first) setTree(projectId, { status: 'loading' })
-  const read = readTree(projectId).then((tree) => showTree(projectId, tree, answered))
-  if (first) firstReads.set(projectId, read)
-  return read
+export async function loadTree(projectId: ProjectId, answered?: Apply): Promise<void> {
+  if (!state.trees[projectId]) setTree(projectId, { status: 'loading' })
+  showTree(projectId, await readTree(projectId), answered)
 }
 
 /** How many names are being typed and rows dragged. */
@@ -498,14 +492,6 @@ const keptFromBefore = () =>
   performance.getEntriesByType('navigation').some((e) => 'type' in e && e.type === 'back_forward')
 
 export const workspace = {
-  /** Calls `listener` as soon as anything here changes, before the screen is drawn again. */
-  onChange(listener: () => void): () => void {
-    listeners.add(listener)
-    return () => {
-      listeners.delete(listener)
-    }
-  },
-
   /**
    * Makes a node from a file of the library. The tree is read first, so the write carries a basis that has
    * the file just uploaded in it. A refusal is thrown to the caller, which shows it where the person is.
@@ -687,7 +673,6 @@ export const workspace = {
 
   ensureTree(projectId: ProjectId): Promise<void> {
     const t = state.trees[projectId]
-    if (t?.status === 'loading') return firstReads.get(projectId) ?? Promise.resolve()
     if (t && t.status !== 'failed') return Promise.resolve()
     return loadTree(projectId)
   },

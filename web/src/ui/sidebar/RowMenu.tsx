@@ -65,7 +65,6 @@ import {
   rowMenu,
   setPanel,
 } from '../overlays'
-import { openProject, soleAppOf } from './open-project'
 
 function Item({
   icon,
@@ -223,13 +222,9 @@ export function RowMenu() {
     if (!target) return
     const { node, project } = target
     const onPage = payload?.mode === 'page' || payload?.mode === 'page-add'
-    if (value === 'open' && !node) {
-      openProject(project.id)
-    } else if (value === 'open' || value === 'home') {
+    if (value === 'open') {
       navigate(
-        node && value === 'open'
-          ? { name: 'node', projectId: project.id, nodeId: node.id }
-          : { name: 'project', projectId: project.id },
+        node ? { name: 'node', projectId: project.id, nodeId: node.id } : { name: 'project', projectId: project.id },
       )
       setPanel('drawer', false)
     } else if (value === 'files') {
@@ -249,12 +244,10 @@ export function RowMenu() {
     } else if (value === 'new-section') {
       newSectionFor(project)
     } else if (value === 'pin' || value === 'unpin') {
-      // On a project's row that stands for an app, it is the app.
-      const page = node ?? soleAppOf(project.id)
-      if (!page) return
-      const at = { projectId: project.id, nodeId: page.id }
+      if (!node) return
+      const at = { projectId: project.id, nodeId: node.id }
       if (value === 'unpin') void unpinPage(at)
-      else void pinPage({ ...at, kind: page.kind, title: page.title, icon: page.icon })
+      else void pinPage({ ...at, kind: node.kind, title: node.title, icon: node.icon })
     } else if (value === 'icon') {
       // The picker opens beside what is still there: the row in the tree, or for the node's page the details.
       const beside = onPage
@@ -400,18 +393,8 @@ function pinning(page: TreeNode, project: Project): ReactNode {
 
 function projectGroups(target: Target, onPage: boolean, tools: readonly Tool[]): ReactNode[][] {
   const { project } = target
-  const app = onPage ? null : soleAppOf(project.id)
   return [
-    [
-      open(onPage),
-      // Where the row opens an app, the project's own page is here.
-      app ? (
-        <Item key="home" value="home" icon={<AinaIcon name="home-2" />}>
-          {text.projectMenu.home}
-        </Item>
-      ) : null,
-      app ? pinning(app, project) : null,
-    ],
+    [open(onPage)],
     [
       ...naming(target, onPage),
       canFile(project) ? <SectionMenu key="section" project={project} fromRow={!onPage} /> : null,

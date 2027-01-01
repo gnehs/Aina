@@ -386,7 +386,7 @@ async function pins(step: ReturnType<typeof track>) {
   /** The menu of a row of the sidebar, opened as a right click opens it. */
   const rowMenu = (name: string) =>
     page.locator('.sidebar [role="treeitem"]').filter({ hasText: name }).first().click({ button: 'right' })
-  await step(page, '從側邊欄的 ⋯、頁面自己的 ⋯、併成一列的專案的 ⋯ 釘選', async () => {
+  await step(page, '從側邊欄的 ⋯、頁面自己的 ⋯、APP 那一列的 ⋯ 釘選', async () => {
     const trip = await project('京都旅行')
     const doc = await create(trip, 'doc', '住宿比較')
     await call(page, 'doc.insert_blocks', {
@@ -410,7 +410,7 @@ async function pins(step: ReturnType<typeof track>) {
     await page.getByText('已把「採買清單」釘到首頁').waitFor()
 
     await page.goto(`${base}/p/${camp}/n/${app}`)
-    await rowMenu('週末露營')
+    await rowMenu('行程表')
     await page.getByRole('menuitem', { name: '釘到首頁' }).click()
     await page.getByText('已把「行程表」釘到首頁').waitFor()
     await dismissToasts(page)
@@ -560,9 +560,8 @@ async function pins(step: ReturnType<typeof track>) {
       await checkNoOverflow(fresh.page, '#main')
       await dismissToasts(fresh.page)
       await shot(fresh.page, name)
-      // The project whose only top page is an app opens the app.
       await listed.filter({ hasText: '週末露營' }).click()
-      await fresh.page.waitForURL(/\/n\//)
+      await fresh.page.waitForURL(/\/p\/[^/]+$/)
       await fresh.context.close()
     }
   })

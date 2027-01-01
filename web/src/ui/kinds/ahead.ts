@@ -4,7 +4,7 @@
  */
 import { isNodeKind, type ProjectId, type Tool, type TreeNode } from '../../domain'
 import { refreshLibrary } from '../../state/files'
-import { getWorkspace, nodeById, workspace } from '../../state/workspace'
+import { nodeById } from '../../state/workspace'
 import { filesPage } from '../files/page'
 import { type Chunk, preload } from '../OnDemand'
 import { kindAhead, kindDetails, kindMarks, kindViews, toolViews } from './registry'
@@ -37,19 +37,6 @@ export function approach(node: To, by: { readonly pointerType: string }) {
   resting = setTimeout(() => void fetchAhead(node), REST_MS)
 }
 export const passBy = () => clearTimeout(resting)
-
-/** Reads the tree of a project not read yet: it says what pressing its row opens. */
-export function fetchProjectAhead(projectId: ProjectId) {
-  clearTimeout(resting)
-  if (!getWorkspace().trees[projectId]) void workspace.ensureTree(projectId)
-}
-
-/** The same once the pointer rests on its row. */
-export function approachProject(projectId: ProjectId, by: { readonly pointerType: string }) {
-  clearTimeout(resting)
-  if (by.pointerType === 'touch') return
-  resting = setTimeout(() => fetchProjectAhead(projectId), REST_MS)
-}
 
 /** The same for the way to a project's terminal or browser. */
 export function approachTool(tool: Tool) {

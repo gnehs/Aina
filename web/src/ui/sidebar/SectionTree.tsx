@@ -19,11 +19,9 @@ import {
   isNodeKind,
   isPrivate,
   isReadOnly,
-  nodeKey,
   type Project,
   type ProjectId,
   parseKey,
-  projectKey,
   type RowKey,
   type TreeNode,
 } from '../../domain'
@@ -40,15 +38,7 @@ import { carriesFiles, readDrop } from '../files/drop'
 import { useMediaQuery } from '../hooks'
 import { InlineRename } from '../InlineRename'
 import { NodeIcon, ProjectIcon } from '../icons'
-import {
-  approach,
-  approachFiles,
-  approachProject,
-  approachTool,
-  fetchAhead,
-  fetchProjectAhead,
-  passBy,
-} from '../kinds/ahead'
+import { approach, approachFiles, approachTool, fetchAhead, passBy } from '../kinds/ahead'
 import { writeIn } from '../main/writing'
 import { leaveSwitcher, rowMenu, setPanel } from '../overlays'
 import { AgentAvatar, faceOf } from '../parts'
@@ -56,8 +46,7 @@ import { nodeTree, type RowMeta, type RowMoveDetails } from '../tree/node-tree'
 import { placeFor, type Zone, zoneAt } from './file-drop'
 import { useFoldWhileDragging } from './fold-while-dragging'
 import { holdToDrag } from './long-press'
-import { openProject, soleAppOf, unfoldProject } from './open-project'
-import { buildSection, landingOf, pageUnder, type SectionModel } from './rows'
+import { buildSection, landingOf, type SectionModel } from './rows'
 import { followProject, getProjectDrag, useProjectDrag } from './section-drag'
 
 type Handle = ReturnType<typeof usePrimitive<typeof nodeTree>>
@@ -70,7 +59,6 @@ type Ctx = {
   canPickUp: (key: string) => boolean
   /** Null where the list goes away on the first press of two. */
   renameOnDoubleClick: ((key: RowKey) => void) | null
-  unfold: (key: string) => void
   /** The drafts this person has not opened. */
   fresh: ReadonlySet<string>
 }
@@ -105,11 +93,7 @@ export function SectionTree({
   const fold = useFoldWhileDragging(root)
   // Folded for the drag only: what is open is saved on the device and stays as it is.
   const open = fold.folded ? noneOpen : expanded
-  const renaming = useWorkspace((s) => s.renaming)
-  const model = useMemo(
-    () => buildSection(projects, trees, open, currentKey, renaming),
-    [projects, trees, open, currentKey, renaming],
-  )
+  const model = useMemo(() => buildSection(projects, trees, open, currentKey), [projects, trees, open, currentKey])
   const projectMap = useMemo(() => new Map(projects.map((p) => [p.id as string, p])), [projects])
   const nodeMap = useMemo(() => {
     const m = new Map<string, TreeNode>()
@@ -168,7 +152,7 @@ export function SectionTree({
       notify(text.reorder.crossProject, { type: 'warning' })
       return false
     }
-    void workspace.move(ref.id, pageUnder(model.meta, parent), index)
+    void workspace.move(ref.id, target.kind === 'node' ? target.id : null, index)
     return true
   }
 
@@ -191,9 +175,6 @@ export function SectionTree({
     shown.current = model
     const key = focused.current
     if (!key || model.meta.has(key)) return
-    // An app that is all there is again: its project's row stands for it.
-    const standsIn = [...model.meta].find(([, m]) => m.app && nodeKey(m.app.id) === key)?.[0]
-    if (standsIn) return focusRow(standsIn)
     // Moved to another section, a draft that was just activated say: the focus goes with it.
     const moved = root.current?.closest('.sidebar')?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"]`)
     if (moved) {
@@ -211,15 +192,8 @@ export function SectionTree({
     const ref = parseKey(key)
     const projectId = model.meta.get(key)?.projectId
     if (!projectId) return
-    if (ref.kind === 'project') return openProject(projectId)
-    navigate({ name: 'node', projectId, nodeId: ref.id })
+    navigate(ref.kind === 'project' ? { name: 'project', projectId } : { name: 'node', projectId, nodeId: ref.id })
     setPanel('drawer', false)
-  }
-
-  const unfold = (key: string) => {
-    const ref = parseKey(key)
-    if (ref.kind === 'project') unfoldProject(ref.id)
-    else workspace.expand(key)
   }
 
   const openMenu = (key: RowKey, anchor: HTMLElement) => {
@@ -241,7 +215,7 @@ export function SectionTree({
         return true
       case 'ArrowRight':
         if (e.altKey || e.metaKey || e.ctrlKey) return false
-        if (meta.branch && !meta.expanded) unfold(key)
+        if (meta.branch && !meta.expanded) workspace.expand(key)
         else if (meta.expanded) {
           const i = model.visible.findIndex((r) => r.key === key)
           const next = model.visible[i + 1]
@@ -250,7 +224,7 @@ export function SectionTree({
         return true
       case 'ArrowLeft':
         if (e.altKey || e.metaKey || e.ctrlKey) return false
-        if (meta.expanded) workspace.toggle(meta.fold)
+        if (meta.expanded) workspace.toggle(key)
         else if (meta.parentKey) focusRow(meta.parentKey)
         return true
       case 'F2':
@@ -367,7 +341,6 @@ export function SectionTree({
         fileOver,
         canPickUp,
         renameOnDoubleClick: beside ? startRename : null,
-        unfold,
         fresh,
       }}
     >
@@ -477,19 +450,11 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
   // On touch a hold picks the row up; the "⋯" button is the way to its menu, so the hold-to-open menu is off.
   const touch = useMediaQuery('(pointer: coarse)')
   if (!ctx) throw new Error('TreeRow outside SectionTree')
-  const meta = ctx.model.meta.get(rowKey) ?? {
-    ...emptyMeta,
-    projectId: '',
-    parentKey: null,
-    fold: rowKey,
-    app: null,
-  }
+  const meta = ctx.model.meta.get(rowKey) ?? { ...emptyMeta, projectId: '', parentKey: null }
   const ref = parseKey(rowKey)
   const node = ref.kind === 'node' ? ctx.nodes.get(ref.id) : undefined
   const project = ctx.projects.get(meta.projectId)
   const readOnly = !project || isReadOnly(project)
-  /** The page that pressing the row opens. */
-  const opens = node ?? meta.app
   const name = node ? node.title : (project?.name ?? '')
   const isRenaming = renaming?.key === rowKey && renaming.where === 'tree'
   const locked = !node && !!project && isPrivate(project)
@@ -502,12 +467,6 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
   // What agents do in a project's terminal and browser is marked on its row, open or folded: they have no row.
   const [now] = useToolsNow(meta.projectId, useTools(node ? undefined : project))
   const dropLine = useProjectDrag((d) => (d?.over?.line?.key === rowKey ? d.over.line.edge : null))
-
-  /** Back to this row after its name is typed; an app that is all there is has given it up to its project. */
-  const focusAgain = () =>
-    requestAnimationFrame(() =>
-      ctx.handle.api.focus(node && soleAppOf(node.projectId)?.id === node.id ? projectKey(node.projectId) : rowKey),
-    )
 
   return usePart(
     ctx.handle,
@@ -542,15 +501,12 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
           disabled={touch}
           onPointerEnter={(e: PointerEvent<HTMLElement>) => {
             tellFullName(e.currentTarget)
-            if (opens) approach(opens, e)
-            else if (!node && project) approachProject(project.id, e)
+            if (node) approach(node, e)
           }}
           onPointerLeave={passBy}
           onPointerDown={(e: PointerEvent<HTMLElement>) => {
-            if ((e.target as HTMLElement).closest('[data-no-press]')) return
-            if (opens) void fetchAhead(opens)
-            else if (!node && project) fetchProjectAhead(project.id)
-            if (!ctx.canPickUp(rowKey)) return
+            if (node && !(e.target as HTMLElement).closest('[data-no-press]')) void fetchAhead(node)
+            if ((e.target as HTMLElement).closest('[data-no-press]') || !ctx.canPickUp(rowKey)) return
             holdToDrag(e.nativeEvent, (down) => ctx.handle.api.reorder.pointerdown(down, rowKey))
           }}
         >
@@ -562,8 +518,7 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
               data-expanded={state.expanded ? '' : undefined}
               onClick={(e) => {
                 e.stopPropagation()
-                if (meta.expanded) workspace.toggle(meta.fold)
-                else ctx.unfold(rowKey)
+                workspace.toggle(rowKey)
               }}
             >
               <AinaIcon name="alt-arrow-right" />
@@ -581,11 +536,11 @@ function TreeRow({ rowKey, invalid }: { rowKey: RowKey; invalid: boolean }) {
               onCommit={(value) => {
                 workspace.stopRename()
                 void workspace.rename(rowKey, value)
-                focusAgain()
+                requestAnimationFrame(() => ctx.handle.api.focus(rowKey))
               }}
               onCancel={() => {
                 workspace.stopRename()
-                focusAgain()
+                requestAnimationFrame(() => ctx.handle.api.focus(rowKey))
               }}
               onEnter={renaming.isNew && node?.kind === 'doc' ? () => leaveSwitcher(() => writeIn(node.id)) : undefined}
             />

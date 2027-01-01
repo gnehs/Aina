@@ -244,7 +244,6 @@ export const text = {
     activated: (name: string) => `「${name}」恢復使用中`,
     draftKept: (name: string) => `已啟用「${name}」`,
     settings: '專案設定…',
-    home: '專案首頁',
   },
 
   /** One project's settings, in a dialog of its own. */

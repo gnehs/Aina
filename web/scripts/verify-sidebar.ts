@@ -10,11 +10,8 @@
  * The person's own sections (docs/decisions/69): made, named, filled by the menu and by dragging, and gone
  * again, with the pointer, a finger and the keyboard.
  *
- * A project whose only top page is an app is one row (docs/decisions/89): what it opens, what is under it, and
- * how it splits and joins.
- *
  * Each part of it has a server and a browser of its own, at the same time: the 47th port after VERIFY_PORT and the
- * six after that.
+ * five after that.
  *
  * Screenshots go to web/out/sidebar/, the chosen ones to docs/decisions/assets/sidebar-after*.png.
  *
@@ -1156,6 +1153,30 @@ async function seenByOthers(port: number) {
     })
     await ming.context.close()
   })
+
+  await step(page, '只有一個 APP 的專案：APP 自己一列，點專案列到專案首頁', async () => {
+    const id = (await call<{ id: string }>(page, 'projects.create', { name: '讀書會' })).id
+    const add = async (kind: string, title: string) => {
+      const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId: id })
+      return (
+        await call<{ id: string }>(page, 'tree.create_node', { projectId: id, basis, parentId: null, kind, title })
+      ).id
+    }
+    const app = await add('app', '簽到表')
+    await page.reload()
+    const nav = page.locator('.split-sidebar .sidebar')
+    const project = nav.locator(`[data-row-key="p:${id}"]`)
+    const own = nav.locator(`[data-row-key="n:${app}"]`)
+    const pathIs = (path: string) => until(`at ${path}`, () => new URL(page.url()).pathname === path)
+    await project.click()
+    await pathIs(`/p/${id}`)
+    await own.click()
+    await pathIs(`/p/${id}/n/${app}`)
+    await add('doc', '備忘')
+    await nav.getByRole('treeitem', { name: '備忘', exact: true }).waitFor()
+    await project.click()
+    await pathIs(`/p/${id}`)
+  })
 }
 
 async function onPhone(port: number) {
@@ -1238,247 +1259,7 @@ async function onPhone(port: number) {
   })
 }
 
-/** A project whose only top page is an app is one row (docs/decisions/89). */
-async function oneApp(port: number) {
-  const { step, browser, page, context, side, nav, until, focusIs } = await desk('併成一列', port)
-
-  const made = async (title: string, pages: readonly (readonly [string, string])[]) => {
-    const projectId = (await call<{ id: string }>(page, 'projects.create', { name: title })).id
-    const add = async (kind: string, name: string, parentId: string | null) => {
-      const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId })
-      return (await call<{ id: string }>(page, 'tree.create_node', { projectId, basis, parentId, kind, title: name }))
-        .id
-    }
-    const app = await add('app', title === '咖啡店' ? '今日菜單' : '行程表', null)
-    const ids: Record<string, string> = {}
-    for (const [kind, name] of pages) ids[name] = await add(kind, name, app)
-    return { projectId, app, ids, add }
-  }
-  let trip: Awaited<ReturnType<typeof made>>
-  let cafe: Awaited<ReturnType<typeof made>>
-
-  const row = (key: string) => nav.locator(`[data-row-key="${key}"]`)
-  const tripRow = () => row(`p:${trip.projectId}`)
-  const chevron = () => tripRow().locator('.tree-chevron')
-  const pathIs = (path: string) => until(`at ${path}`, () => new URL(page.url()).pathname === path)
-  const appPath = (of: { projectId: string; app: string }) => `/p/${of.projectId}/n/${of.app}`
-  const under = async () => {
-    const { tree } = await call<{ tree: { id: string; parentId: string | null; title: string }[] }>(
-      page,
-      'projects.get',
-      { projectId: trip.projectId },
-    )
-    return tree.filter((n) => n.parentId === trip.app).map((n) => n.title)
-  }
-  const level = (key: string) => row(key).getAttribute('aria-level')
-
-  await step(page, '併成一列：只有一個 APP 的專案只佔一列，沒有子頁面就沒有箭頭，預設收合', async () => {
-    trip = await made('週末露營', [
-      ['database', '裝備'],
-      ['database', '花費'],
-    ])
-    cafe = await made('咖啡店', [])
-    await page.reload()
-    await tripRow().waitFor()
-    await tripRow().click()
-    await pathIs(appPath(trip))
-    await until('the row is the current one', async () => (await tripRow().getAttribute('aria-current')) === 'page')
-    assert((await tripRow().getAttribute('aria-expanded')) === 'false', 'visiting the project leaves it folded')
-    assert((await row(`n:${trip.app}`).count()) === 0, 'the app has no row of its own')
-    await row(`p:${cafe.projectId}`).click()
-    await pathIs(appPath(cafe))
-    assert((await row(`p:${cafe.projectId}`).getAttribute('aria-expanded')) === null, 'no arrow with nothing under')
-  })
-
-  await step(page, '併成一列：箭頭列出 APP 底下的頁面，Enter 打開 APP，選單可以到專案首頁和改名', async () => {
-    await chevron().click()
-    await row(`n:${trip.ids.裝備}`).waitFor()
-    assert((await level(`n:${trip.ids.裝備}`)) === '2', 'right under the project')
-    await tripRow().focus()
-    await page.keyboard.press('Enter')
-    await pathIs(appPath(trip))
-
-    await tripRow().click({ button: 'right' })
-    await page.getByRole('menuitem', { name: '專案首頁' }).click()
-    await pathIs(`/p/${trip.projectId}`)
-    assert((await tripRow().getAttribute('aria-current')) === 'page', 'current on the project’s page too')
-    await tripRow().click({ button: 'right' })
-    await page.getByRole('menuitem', { name: '打開' }).click()
-    await pathIs(appPath(trip))
-
-    await tripRow().focus()
-    await page.keyboard.press('F2')
-    const box = nav.getByRole('textbox')
-    assert((await box.inputValue()) === '週末露營', 'F2 names the project')
-    await page.keyboard.press('Escape')
-    await box.waitFor({ state: 'detached' })
-  })
-
-  await step(page, '併成一列：拖動底下的資料庫仍在 APP 底下，滑鼠和鍵盤一樣', async () => {
-    const gear = row(`n:${trip.ids.裝備}`)
-    const cost = row(`n:${trip.ids.花費}`)
-    const from = await cost.boundingBox()
-    const to = await gear.boundingBox()
-    assert(from && to, 'two rows to drag between')
-    await page.mouse.move(from.x + 60, from.y + from.height / 2)
-    await page.mouse.down()
-    await page.mouse.move(from.x + 60, to.y + to.height * 0.2, { steps: 10 })
-    await page.mouse.up()
-    await until('the order changed under the app', async () => (await under()).join() === '花費,裝備')
-    await cost.focus()
-    await page.keyboard.press(' ')
-    await page.keyboard.press('ArrowDown')
-    await page.keyboard.press(' ')
-    await until('and back with the keyboard', async () => (await under()).join() === '裝備,花費')
-  })
-
-  await step(page, '併成一列：新增就變回兩列以上，刪到只剩 APP 又併回，焦點留在這一列', async () => {
-    await tripRow().hover()
-    await tripRow().locator('.tree-action-add').click()
-    await page.getByRole('menuitem', { name: '資料庫' }).click()
-    const box = nav.getByRole('textbox')
-    await box.waitFor()
-    await box.fill('集合時間')
-    await page.keyboard.press('Enter')
-    await row(`n:${trip.app}`).waitFor()
-    const added = nav.getByRole('treeitem', { name: '集合時間', exact: true })
-    assert((await level(`n:${trip.app}`)) === '2', 'the app has a row again')
-    assert((await row(`n:${trip.app}`).getAttribute('aria-expanded')) === 'true', 'still open, as it was')
-    await added.focus()
-    await page.keyboard.press('Delete')
-    await row(`n:${trip.app}`).waitFor({ state: 'detached' })
-    await until('the focus is still on a row', () => focusIs('[role="treeitem"]'))
-    assert((await tripRow().getAttribute('aria-expanded')) === 'true', 'and open')
-
-    // With the focus on the app's own row, which is about to go: someone else deletes the other page.
-    const plan = await trip.add('doc', '備忘', null)
-    await row(`n:${trip.app}`).focus()
-    const { basis } = await call<{ basis: number }>(page, 'projects.get', { projectId: trip.projectId })
-    await call(page, 'tree.delete_node', { projectId: trip.projectId, basis, nodeId: plan })
-    await row(`n:${trip.app}`).waitFor({ state: 'detached' })
-    await until('the project’s row has the focus', () => focusIs(`[data-row-key="p:${trip.projectId}"]`))
-  })
-
-  await step(page, '併成一列：APP 在側邊欄改名時自己一列，改完併回，焦點不掉', async () => {
-    await call(page, 'projects.create', { name: '讀書會' })
-    const clubRow = nav.getByRole('treeitem', { name: '讀書會', exact: true })
-    await clubRow.waitFor()
-    await clubRow.click()
-    await clubRow.hover()
-    await clubRow.locator('.tree-action-add').click()
-    await page.getByRole('menuitem', { name: 'APP' }).click()
-    const box = nav.getByRole('textbox')
-    await box.waitFor()
-    await box.fill('簽到表')
-    await page.keyboard.press('Enter')
-    await until('one row again, with the focus', async () =>
-      (await nav.getByRole('treeitem', { name: '簽到表' }).count()) === 0
-        ? focusIs('[data-kind="project"][aria-label="讀書會"]')
-        : false,
-    )
-  })
-
-  await step(page, '併成一列：樹還沒讀的專案，快的直接到 APP，慢的先有反應，按箭頭讀完是展開的', async () => {
-    const away = async () => {
-      await page.evaluate(() => localStorage.removeItem('aina-expanded'))
-      await page.goto(new URL('/calendar', page.url()).href)
-      await tripRow().waitFor()
-      assert((await row(`n:${trip.ids.裝備}`).count()) === 0, 'folded')
-    }
-    /** Whether the project's own page was drawn, even for a moment, from here on. */
-    const watchHome = () =>
-      page.evaluate(() => {
-        delete document.documentElement.dataset.sawHome
-        new MutationObserver(() => {
-          if (document.querySelector('.home')) document.documentElement.dataset.sawHome = 'yes'
-        }).observe(document, { subtree: true, childList: true })
-      })
-    const sawHome = () => page.locator('html').getAttribute('data-saw-home')
-    const isRead = '**/api/actions/projects.get'
-    const ofTrip = (body: string | null) => !!body?.includes(trip.projectId)
-
-    // The pointer resting on the row reads the tree, so the press goes straight to the app.
-    await away()
-    await watchHome()
-    const read = page.waitForResponse((r) => r.url().endsWith('projects.get') && ofTrip(r.request().postData()))
-    await tripRow().hover()
-    await (await read).finished()
-    const steps = await page.evaluate(() => history.length)
-    await tripRow().click()
-    await pathIs(appPath(trip))
-    assert((await page.evaluate(() => history.length)) === steps + 1, 'one step of the history')
-    assert(!(await sawHome()), 'the project’s page on the way')
-
-    // A slow one: the address and the row answer at once, and the app follows.
-    await away()
-    await watchHome()
-    let release = () => {}
-    const held = new Promise<void>((resolve) => {
-      release = resolve
-    })
-    let reads = 0
-    await page.route(isRead, async (route) => {
-      if (ofTrip(route.request().postData())) {
-        reads++
-        await held
-      }
-      await route.continue()
-    })
-    await tripRow().click()
-    await pathIs(`/p/${trip.projectId}`)
-    await until('the row is the current one', async () => (await tripRow().getAttribute('aria-current')) === 'page')
-    assert(!(await sawHome()), 'loading, not the project’s page')
-    assert(reads === 1, `one read of the tree: ${reads}`)
-    release()
-    await pathIs(appPath(trip))
-    assert(!(await sawHome()), 'the project’s page as the tree arrived')
-    await page.goBack()
-    await pathIs('/calendar')
-    await page.unroute(isRead)
-
-    await away()
-    await chevron().click()
-    await row(`n:${trip.ids.裝備}`).waitFor()
-    assert(new URL(page.url()).pathname === '/calendar', 'the arrow goes nowhere')
-  })
-
-  await step(page, '併成一列：桌面和手機、淺色和深色', async () => {
-    await dismissToasts(page)
-    await tripRow().click()
-    await pathIs(appPath(trip))
-    await page.setViewportSize({ width: 1280, height: 800 })
-    await side.waitFor()
-    await shot(page, 'one-app')
-    await page.emulateMedia({ colorScheme: 'dark' })
-    const bad = await checkIconsOpaque(page)
-    assert(bad.length === 0, bad.join('; '))
-    await shot(page, 'one-app-dark')
-    await page.emulateMedia({ colorScheme: 'light' })
-
-    const phone = await open(browser, { mobile: true, state: await context.storageState() })
-    const p = phone.page
-    await p.goto(new URL('/calendar', page.url()).href)
-    await p.getByRole('button', { name: '打開側邊欄' }).tap()
-    const drawer = p.locator('.nav-drawer')
-    const theirs = drawer.locator(`[data-row-key="p:${trip.projectId}"]`)
-    await theirs.waitFor()
-    // Open already, as it was left on this device.
-    assert((await theirs.getAttribute('aria-expanded')) === 'true', 'open as it was left')
-    await drawer.locator(`[data-row-key="n:${trip.ids.裝備}"]`).waitFor()
-    await sheetRests(drawer)
-    await dismissToasts(p)
-    await shot(p, 'one-app-phone')
-    await p.emulateMedia({ colorScheme: 'dark' })
-    await shot(p, 'one-app-phone-dark')
-    await theirs.tap()
-    await drawer.waitFor({ state: 'detached' })
-    await until('the app', () => new URL(p.url()).pathname === appPath(trip))
-    await checkNoOverflow(p, '.titlebar')
-    await phone.context.close()
-  })
-}
-
-const parts = [putAway, inThePanel, programs, sections, seenByOthers, onPhone, oneApp]
+const parts = [putAway, inThePanel, programs, sections, seenByOthers, onPhone]
 await Promise.all(parts.map((part, i) => part(PORT + i)))
 site.stop(true)
 finish()

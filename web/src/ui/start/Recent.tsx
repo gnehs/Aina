@@ -5,12 +5,11 @@
 import { inSidebarOrder, type NodeId, type Project } from '../../domain'
 import type { HomePage } from '../../state/home'
 import { recallPages } from '../../state/lastView'
-import { hrefOf } from '../../state/router'
+import { hrefOf, navigate } from '../../state/router'
 import { useWorkspace } from '../../state/workspace'
 import { text } from '../../text'
 import { absoluteTime, relativeTime } from '../format'
 import { NodeIcon, ProjectIcon } from '../icons'
-import { openProject } from '../sidebar/open-project'
 import { HomeLink } from './HomeLink'
 
 const SHOWN = 6
@@ -69,7 +68,7 @@ function InUse() {
               onClick={(e) => {
                 if (e.metaKey || e.ctrlKey || e.shiftKey) return
                 e.preventDefault()
-                openProject(project.id)
+                navigate({ name: 'project', projectId: project.id })
               }}
             >
               <ProjectIcon project={project} size={18} />
