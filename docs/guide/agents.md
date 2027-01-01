@@ -47,7 +47,7 @@ On some platforms, such as Rakazo, you connect once and every bot there can use 
 
 1. Connect once, as described above.
 2. Ask each bot to “register your name” in Aina. It registers with `introduce` and adds its name to every change from then on. You don’t have to approve anything.
-3. If you want it to have an avatar, give the bot a picture and ask it to use it as its own.
+3. If you want it to have an avatar, give the bot a picture and ask it to use it as its own. Any of the bots can also set the avatar of the connection itself.
 
 They’re listed under that connection in “Settings → Agents”, and the history says, for example, “Budget Bot on Rakazo”. Remove the ones you no longer need from their “⋯” menu.
 

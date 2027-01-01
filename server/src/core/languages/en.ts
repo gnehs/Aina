@@ -457,7 +457,7 @@ const words = {
       `From now on, include as: "${name}" with every write. If this name has no avatar yet, set one with set_avatar and the same as. The connection’s own avatar doesn’t count as yours`,
     actions: {
       introduce:
-        'When several agents share this connection (such as several bots on the same platform), register your own name so people can tell who did what. Registering the same name again is fine. Don’t register if you’re the only one using the connection, even in several conversations: once the first name is registered, every write needs as, and the connection’s own avatar can’t be changed',
+        'When several agents share this connection (such as several bots on the same platform), register your own name so people can tell who did what. Registering the same name again is fine. Don’t register if you’re the only one using the connection, even in several conversations: once the first name is registered, every write needs as',
       remove: 'Remove an agent registered on a connection',
       removeAvatar: 'Remove the avatar of an agent registered on a connection',
       whoami:
@@ -477,7 +477,7 @@ const words = {
     actions: {
       setOwn: 'Change or remove your own avatar',
       setAgent:
-        'Set your own avatar. Set image to "upload" to get an upload URL that works once, then send a PNG, JPEG or WebP to it as it is with PUT. The avatar changes only after that. Don’t upload the image to a project. null removes the avatar. If you registered a name with introduce, include as to change that name’s avatar. By default, the square in the middle is cropped and shown as a circle. If the subject isn’t in the middle, use focus: x and y are where the center of the square is, as fractions of the width and height, and zoom is how many times to enlarge.',
+        'Set your own avatar. Set image to "upload" to get an upload URL that works once, then send a PNG, JPEG or WebP to it as it is with PUT. The avatar changes only after that. Don’t upload the image to a project. null removes the avatar. If you registered a name with introduce, include as to change that name’s avatar. To change the connection’s own instead, add connection: true. By default, the square in the middle is cropped and shown as a circle. If the subject isn’t in the middle, use focus: x and y are where the center of the square is, as fractions of the width and height, and zoom is how many times to enlarge.',
       removeAgent: 'Remove the avatar of one of your agents',
     },
     unreadable: {

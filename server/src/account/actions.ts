@@ -139,7 +139,10 @@ const focus = z.strictObject({
   zoom: z.number().min(1).max(avatarPolicy.maxZoom).optional(),
 })
 
-/** An agent's own picture, or with `as` a persona's. The one thing about itself it decides (decision 42). */
+/**
+ * An agent's own picture, or with `as` a persona's. The one thing about itself it decides (decision 42).
+ * Where a connection has personas every write names one, so `connection` is how its own is still reached.
+ */
 export const setAgentAvatar = defineAction({
   name: 'account.set_agent_avatar',
   summary: text.avatars.actions.setAgent,
@@ -149,12 +152,14 @@ export const setAgentAvatar = defineAction({
   availableTo: (actor) => actor.kind === 'agent',
   input: z.object({
     image: z.literal('upload').nullable(),
+    connection: z.literal(true).optional(),
     focus: focus.optional(),
   }),
   example: { image: 'upload', focus: { x: 0.5, y: 0.3, zoom: 1.5 } },
   async run(ctx, input) {
     const { actor } = ctx.meta
-    const persona = actor.kind === 'agent' && actor.persona ? (actor.persona.id as PersonaId) : null
+    const named = actor.kind === 'agent' && !input.connection ? actor.persona : undefined
+    const persona = named ? (named.id as PersonaId) : null
     if (input.image === null) {
       ctx.services.avatars.remove(ctx.session, persona)
       return {}

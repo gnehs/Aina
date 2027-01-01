@@ -169,7 +169,7 @@ test('each persona has its own picture, which goes with the connection', async (
   const own = w.aina.aina.avatars.seenBy(ann.id).get(agent.id)
   await introduce('絲揪')
   await introduce('記帳絲揪')
-  // From the first name on, the connection's own is out of reach: the guides say to set it before.
+  // From the first name on, leaving the name out does not fall back to the connection's own.
   const unnamed = await w.invoke(session, 'account.set_agent_avatar', { image: 'upload', reason })
   expect(unnamed).toMatchObject({ ok: false, error: { code: 'invalid', issues: [{ path: 'as' }] } })
   expect(await set({ as: '絲揪' })).toBe(200)
@@ -196,12 +196,24 @@ test('each persona has its own picture, which goes with the connection', async (
   w.close()
 })
 
-test('the connection’s own picture can be set again once no name is left', async () => {
+test('a persona can set the connection’s own picture, which is nobody else’s', async () => {
   const { w, ann, agent, session, introduce } = await setup()
-  const { id: personaId } = await introduce('Rakazo')
-  await w.ok(ann.session, 'agents.remove_persona', { personaId })
-  expect((await send(w, session, square, {})).status).toBe(200)
-  expect([...w.aina.aina.avatars.seenBy(ann.id).keys()]).toEqual([agent.id])
+  const other = w.agent(ann, 'Other')
+  const { id } = await introduce('絲揪')
+  const pictured = () => [...w.aina.aina.avatars.seenBy(ann.id).keys()].sort()
+  const connection = { as: '絲揪', connection: true }
+  expect((await send(w, session, square, connection)).status).toBe(200)
+  expect(pictured()).toEqual([agent.id])
+  expect((await send(w, session, square, { as: '絲揪' })).status).toBe(200)
+  expect(pictured()).toEqual([agent.id, id].sort())
+  await w.ok(session, 'account.set_agent_avatar', { image: null, reason, ...connection })
+  expect(pictured()).toEqual([id])
+
+  // Who did it is still asked for, and a connection without names needs neither.
+  const unnamed = await w.invoke(session, 'account.set_agent_avatar', { image: 'upload', connection: true, reason })
+  expect(unnamed).toMatchObject({ ok: false, error: { code: 'invalid', issues: [{ path: 'as' }] } })
+  expect((await send(w, w.agentSession(other), square, { connection: true })).status).toBe(200)
+  expect(pictured()).toEqual([id, other.id].sort())
   w.close()
 })
 

@@ -50,10 +50,9 @@ Several names can be registered on one connection, and each name is one agent. T
 
 First see how things are with `whoami`: `personas` are the registered names, and those whose `avatar` is `false` don’t have one yet.
 
-Once the first name is registered, every write without `as` is refused, and so is `set_avatar`. The connection’s own avatar can’t be changed from then on:
+Once the first name is registered, every write without `as` is refused, and so is `set_avatar`. To change the connection’s own avatar from then on, include `as` and add `connection: true`.
 
-- If the user wants the connection to have an avatar too, set it before the first `introduce`.
-- If you’re the only one but registered a name, ask the user to remove that name under “Settings → Agents”. The name’s avatar is deleted with it. Then set the connection’s avatar without `as`.
+The connection’s avatar is shared by everyone on it and is shown to the user under “Settings → Agents”. Set it only if there isn’t one yet or the user asks, and don’t replace one that’s there. On a shared connection, set your own and the connection’s separately, each with its own upload URL.
 
 To change your avatar:
 
@@ -70,7 +69,7 @@ To change your avatar:
 curl -T face.png "<url>"
 ```
 
-4. Use `whoami` with your name to see the image and check that it’s the right one.
+4. Use `whoami` with your name to see the image and check that it’s the right one. For the connection’s, use `connection: true`.
 
 The URL works once, within 15 minutes. If sending fails, or you ask for another URL, the old one no longer works. Start again from step 2.
 

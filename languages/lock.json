@@ -18,7 +18,7 @@
     "": "2a03f47f.b541750e"
   },
   "docs/guide/ja/agents.md": {
-    "": "e3841a4f.b93b3756"
+    "": "4e49d283.7beec56c"
   },
   "docs/guide/ja/browser.md": {
     "": "e4d49313.a99f9c0b"
@@ -39,7 +39,7 @@
     "": "2a03f47f.e8432680"
   },
   "docs/guide/zh-TW/agents.md": {
-    "": "e3841a4f.7725c05c"
+    "": "4e49d283.0fea1cb8"
   },
   "docs/guide/zh-TW/browser.md": {
     "": "e4d49313.382599d6"
@@ -102,7 +102,7 @@
     "": "bc2bcb57.4d5be6d0"
   },
   "languages/en/skills/work-in-aina/SKILL.md": {
-    "": "6b32a960.28e3f82c"
+    "": "fb4fb05b.2728cfc4"
   },
   "languages/en/ui/examples/budget.tsx": {
     "": "a403839f.fcc22bff"
@@ -162,7 +162,7 @@
     "": "bc2bcb57.0e378367"
   },
   "languages/ja/skills/work-in-aina/SKILL.md": {
-    "": "6b32a960.53f7ee20"
+    "": "fb4fb05b.04b10fef"
   },
   "languages/ja/ui/examples/budget.tsx": {
     "": "a403839f.94ae7232"
@@ -230,7 +230,7 @@
     "text.automation.input.problems": "76ef1cc7.b762433a",
     "text.automation.problems": "bdbc8c16.b97b87da",
     "text.avatars": "f272e95b.3bd3dc34",
-    "text.avatars.actions": "23dea63c.317a8f37",
+    "text.avatars.actions": "e419ffe1.bb899b6f",
     "text.avatars.unreadable": "40ec1f71.9ad72062",
     "text.browser": "fc1a6e6d.9bcc4c9b",
     "text.browser.actions": "1a39473d.ab786f58",
@@ -290,7 +290,7 @@
     "text.mcp.titles": "75bb04ae.c266dc9f",
     "text.notices.actions": "46132dac.6539dd05",
     "text.personas": "d31f65ec.11a0dc6a",
-    "text.personas.actions": "3edb7c8a.ebdb2813",
+    "text.personas.actions": "94d694f0.f01950cd",
     "text.push": "1c616f06.3a63a5d3",
     "text.rules": "dfcb1765.6eaa5b52",
     "text.scim": "bacd6892.0317964f",
@@ -439,7 +439,7 @@
     "text.automation.input.problems": "76ef1cc7.edcc71da",
     "text.automation.problems": "bdbc8c16.bea471a3",
     "text.avatars": "f272e95b.9da84b38",
-    "text.avatars.actions": "23dea63c.dd42a168",
+    "text.avatars.actions": "e419ffe1.985b6c15",
     "text.avatars.unreadable": "40ec1f71.e87980fe",
     "text.browser": "fc1a6e6d.34faaaa0",
     "text.browser.actions": "1a39473d.d71c163c",
@@ -499,7 +499,7 @@
     "text.mcp.titles": "75bb04ae.b6d60ae1",
     "text.notices.actions": "46132dac.7970024b",
     "text.personas": "d31f65ec.52773c6b",
-    "text.personas.actions": "3edb7c8a.80457659",
+    "text.personas.actions": "94d694f0.e2c66c80",
     "text.push": "1c616f06.6e1a0548",
     "text.rules": "dfcb1765.03ef2f2b",
     "text.scim": "bacd6892.641cb07e",
