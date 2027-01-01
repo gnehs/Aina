@@ -252,6 +252,7 @@ export const text: WebWords = {
     activated: (name: string) => `「${name}」のアーカイブを解除しました`,
     draftKept: (name: string) => `「${name}」を有効にしました`,
     settings: 'プロジェクトの設定…',
+    home: 'プロジェクトのホーム',
   },
 
   projectSettings: {

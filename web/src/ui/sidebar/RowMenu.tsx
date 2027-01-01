@@ -63,6 +63,7 @@ import {
   rowMenu,
   setPanel,
 } from '../overlays'
+import { openProject, soleAppOf } from './open-project'
 
 function Item({
   icon,
@@ -219,9 +220,13 @@ export function RowMenu() {
     if (!target) return
     const { node, project } = target
     const onPage = payload?.mode === 'page' || payload?.mode === 'page-add'
-    if (value === 'open') {
+    if (value === 'open' && !node) {
+      openProject(project.id)
+    } else if (value === 'open' || value === 'home') {
       navigate(
-        node ? { name: 'node', projectId: project.id, nodeId: node.id } : { name: 'project', projectId: project.id },
+        node && value === 'open'
+          ? { name: 'node', projectId: project.id, nodeId: node.id }
+          : { name: 'project', projectId: project.id },
       )
       setPanel('drawer', false)
     } else if (value === 'files') {
@@ -374,7 +379,15 @@ const history = (project: Project) =>
 function projectGroups(target: Target, onPage: boolean, tools: readonly Tool[]): ReactNode[][] {
   const { project } = target
   return [
-    [open(onPage)],
+    [
+      open(onPage),
+      // Where the row opens an app, the project's own page is here.
+      !onPage && soleAppOf(project.id) ? (
+        <Item key="home" value="home" icon={<AinaIcon name="home-2" />}>
+          {text.projectMenu.home}
+        </Item>
+      ) : null,
+    ],
     [
       ...naming(target, onPage),
       canFile(project) ? <SectionMenu key="section" project={project} fromRow={!onPage} /> : null,

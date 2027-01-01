@@ -261,6 +261,7 @@ export const text: WebWords = {
     activated: (name: string) => `“${name}” is active again`,
     draftKept: (name: string) => `Kept “${name}”`,
     settings: 'Project settings…',
+    home: 'Project home',
   },
 
   projectSettings: {

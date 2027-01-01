@@ -244,6 +244,7 @@ export const text: WebWords = {
     activated: (name: string) => `“${name}”恢复使用中`,
     draftKept: (name: string) => `已启用“${name}”`,
     settings: '项目设置…',
+    home: '项目首页',
   },
 
   /** One project's settings, in a dialog of its own. */
