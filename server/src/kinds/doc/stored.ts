@@ -14,7 +14,7 @@ export type StoredBlock = {
   readonly ids: readonly string[]
 }
 
-/** Characters of stored text in each half: the longest docs there are, twice. */
+/** Characters held in each half: the longest docs there are, twice. */
 const half = 2_000_000
 let fresh = new Map<string, StoredBlock>()
 let older = new Map<string, StoredBlock>()
@@ -27,7 +27,9 @@ function keep(content: string, stored: StoredBlock): void {
     chars = 0
   }
   fresh.set(content, stored)
-  chars += content.length
+  // Count the Markdown too, not just the source: a block's `md` can be several times its `content`, so
+  // measuring by `content` alone would let the cache hold far more than `half` characters of real memory.
+  chars += content.length + stored.md.length
 }
 
 function freeze(value: unknown): void {

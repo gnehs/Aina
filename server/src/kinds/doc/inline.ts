@@ -122,7 +122,12 @@ function linked(runs: readonly Run[], href: string | undefined, next: Next): str
   if (href === undefined) return runs.map((r, i) => words(r, i < runs.length - 1 ? '`' : next.char)).join('')
   // The editor puts a line break into the link before it, where it would be part of what the link says.
   const said = runs.map((r) => r.text).join('')
-  const breaks = /\n*$/.exec(said)?.[0] ?? ''
+  // Count trailing newlines by walking back from the end. `/\n*$/` on a long run of newlines before one
+  // other character backtracks once per newline at every start position, which is quadratic (a link label
+  // of 48k newlines stalls the event loop for ~0.8 s). This does the same in one linear pass.
+  let end = said.length
+  while (end > 0 && said.charCodeAt(end - 1) === 10) end--
+  const breaks = said.slice(end)
   if (said.slice(0, said.length - breaks.length) === href)
     return selfLink(href, runs[0]?.prev ?? '', next.closes ? next.char : breaks || next.char) + breaks
   const label = runs.map((r) => words(r, '')).join('')

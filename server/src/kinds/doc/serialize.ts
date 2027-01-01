@@ -14,6 +14,13 @@ export type Rendered = { readonly block: DocBlock; readonly md: string }
 
 const isItem = (b: AnyBlock): b is ListItem => LIST_TYPES.has(b.type)
 
+/**
+ * The widest a column is padded to line it up. Alignment is only cosmetic, so one very long cell must not
+ * pad every other row to its length: that turns a 100 KB block into megabytes of Markdown. A longer cell
+ * still prints in full, it just stops widening the rest of its column.
+ */
+const MAX_TABLE_WIDTH = 200
+
 const embedMarkdown = (block: Extract<DocBlock, { type: 'embed' }>, title: string) =>
   `![${escapeAlt(title)}](${embedUrl(block.props)})`
 
@@ -71,7 +78,7 @@ function ownMarkdown(block: AnyBlock): string {
 function tableMarkdown({ rows, headerRows }: Extract<DocBlock, { type: 'table' }>['content']): string {
   const cells = rows.map((r) => r.cells.map((c) => inlineMarkdown(c.content, 'cell').trim()))
   const widths = Array.from({ length: Math.max(...cells.map((r) => r.length)) }, (_, i) =>
-    Math.max(10, ...cells.map((r) => r[i]?.length ?? 0)),
+    Math.min(MAX_TABLE_WIDTH, Math.max(10, ...cells.map((r) => r[i]?.length ?? 0))),
   )
   const line = (row: readonly string[]) => `|${widths.map((w, i) => ` ${(row[i] ?? '').padEnd(w)} `).join('|')}|`
   const [head, body] = headerRows ? [cells[0] ?? [], cells.slice(1)] : [[], cells]
