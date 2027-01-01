@@ -4,6 +4,7 @@ import { formIn, type Place } from './leaving'
 import { type ProjectSettingsAt, projectSettingsOfPath, projectSettingsPath } from './projectSettings'
 
 export type Route =
+  /** The home page: what waits for the person, their pins and what they opened last, in every project. */
   | { name: 'home' }
   /** `draft`: came by the address an agent hands out to have its draft turned on. */
   | { name: 'project'; projectId: ProjectId; draft?: true }
@@ -13,12 +14,9 @@ export type Route =
   | { name: 'calendar'; projectId: ProjectId }
   /** The calendar of all projects, which is in none of them. */
   | { name: 'all-calendar' }
-  /** What waits for the person, what went wrong and what changed, in every project. No tab: what waits. */
-  | { name: 'notices'; tab?: NoticesTab }
+  /** What changed lately, in every project. */
+  | { name: 'changes' }
   | AutomationRoute
-
-const noticesTabs = ['errors', 'changes'] as const
-export type NoticesTab = (typeof noticesTabs)[number]
 
 /** `show`: came by a notification about that one, to have it open. */
 export type AutomationRoute = { name: 'automation'; projectId: ProjectId; show?: string }
@@ -70,7 +68,7 @@ export const toolRoute = (projectId: ProjectId, tool: Tool, show?: string): Tool
 })
 export const calendarRoute = (projectId: ProjectId): Route => ({ name: 'calendar', projectId })
 export const allCalendarRoute: Route = { name: 'all-calendar' }
-export const noticesRoute = (tab?: NoticesTab): Route => ({ name: 'notices', ...(tab ? { tab } : {}) })
+export const changesRoute: Route = { name: 'changes' }
 export const automationRoute = (projectId: ProjectId): Route => ({ name: 'automation', projectId })
 
 /**
@@ -142,9 +140,10 @@ export function parseRoute(path: string, search = ''): Route {
     return { name: 'project', projectId, ...(query.has('draft') ? { draft: true } : {}) }
   }
   if (parts[0] === 'calendar' && parts.length === 1) return allCalendarRoute
+  if (parts[0] === 'changes' && parts.length === 1) return changesRoute
+  // The page of notifications that the home page took the place of (docs/decisions/90).
   if (parts[0] === 'notices' && parts.length === 1) {
-    const asked = new URLSearchParams(search).get('tab')
-    return noticesRoute(noticesTabs.find((tab) => tab === asked))
+    return new URLSearchParams(search).get('tab') === 'changes' ? changesRoute : { name: 'home' }
   }
   return { name: 'home' }
 }
@@ -174,7 +173,12 @@ export function followLink(secret: string, projectId: ProjectId) {
 }
 
 function readAddress(): Route {
-  if (!shared) return parseRoute(location.pathname, location.search)
+  if (!shared) {
+    const route = parseRoute(location.pathname, location.search)
+    // An address from before says where it leads now, without becoming a step of its own.
+    if (/^\/notices\/?$/.test(location.pathname)) history.replaceState(history.state, '', pathOf(route))
+    return route
+  }
   return pageOfLink(shared.projectId, partsOfLink().page)
 }
 
@@ -212,8 +216,8 @@ function pathOf(route: Route): string {
       return '/'
     case 'all-calendar':
       return '/calendar'
-    case 'notices':
-      return route.tab ? `/notices?tab=${route.tab}` : '/notices'
+    case 'changes':
+      return '/changes'
     case 'project':
       return `/p/${encodeURIComponent(route.projectId)}${route.draft ? '?draft' : ''}`
     case 'node': {
@@ -487,8 +491,12 @@ export function openHere(href: string): boolean {
   }
   const to = overlayOfPath(url.pathname)
   if (to !== null) openOverlay(to)
-  else if (parseRoute(url.pathname).name !== 'home') navigate(parseRoute(url.pathname, url.search))
-  else return false
+  else {
+    const page = parseRoute(url.pathname, url.search)
+    const home = (url.pathname === '/' && !url.search) || url.pathname === '/notices'
+    if (page.name === 'home' && !home) return false
+    navigate(page)
+  }
   return true
 }
 

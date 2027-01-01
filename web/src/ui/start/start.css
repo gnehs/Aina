@@ -1,0 +1,271 @@
+/* The home page. Its cards are those of a project's page (main/home.css), four to a row. */
+
+.start {
+  width: 100%;
+  max-width: 1032px;
+}
+
+.start-part {
+  margin-bottom: 36px;
+
+  & h2 {
+    margin-bottom: 12px;
+    font-size: var(--aina-text-section);
+    font-weight: 600;
+  }
+  & .count {
+    margin-inline-start: 4px;
+    color: var(--aina-ink-muted);
+    font-family: var(--aina-font-data);
+    font-variant-numeric: tabular-nums;
+  }
+  & .asks {
+    margin-bottom: 0;
+  }
+}
+
+.start-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.start-project {
+  margin-bottom: 8px;
+
+  & > h3 {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--aina-ink-muted);
+
+    & > a {
+      color: inherit;
+      text-decoration: none;
+    }
+    & > a:hover {
+      text-decoration: underline;
+    }
+  }
+}
+
+.start-errors {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.start-errors-more {
+  margin-top: 8px;
+}
+
+.start-error {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--aina-line);
+  border-radius: var(--aina-radius-l);
+  font-size: 14px;
+
+  & > svg {
+    flex: none;
+    width: 20px;
+    height: 20px;
+    color: var(--aina-warning);
+  }
+  & > div {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  & a {
+    color: inherit;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  & a:hover {
+    text-decoration: underline;
+  }
+  & p {
+    margin: 0;
+    font-size: 13px;
+    color: var(--aina-ink-muted);
+  }
+}
+
+.start-unread {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  color: var(--aina-ink-muted);
+
+  & > p {
+    margin: 0;
+  }
+}
+
+.start-pins {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 24px 16px;
+  /* The places of the cards are measured from here (reorder.ts). */
+  position: relative;
+
+  & > li {
+    position: relative;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+  & .thumb {
+    --frame: 124px;
+
+    /* Room for the ⋯ beside the name. */
+    padding-inline-end: 0;
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+  & .thumb > .thumb-name {
+    padding-inline-end: 28px;
+  }
+  /* A picture is not dragged out of its card. */
+  & img {
+    -webkit-user-drag: none;
+  }
+  & > li[data-lifted] {
+    z-index: 1;
+
+    & .thumb-frame {
+      border-color: var(--aina-icon);
+    }
+  }
+}
+
+.start-pin-of {
+  margin-inline-start: 26px;
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Beside the name, under the picture. */
+.start-pin-more {
+  position: absolute;
+  top: calc(124px + 6px);
+  inset-inline-end: -4px;
+}
+
+.start-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: 1px solid var(--aina-line);
+
+  & a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 42px;
+    padding: 0 4px;
+    border-bottom: 1px solid var(--aina-line);
+    color: inherit;
+    text-decoration: none;
+  }
+  & a:active {
+    background: var(--aina-press);
+  }
+  & svg {
+    flex: none;
+  }
+}
+
+.start-name {
+  min-width: 0;
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.start-of,
+.start-list time {
+  font-size: 13px;
+  color: var(--aina-ink-muted);
+  white-space: nowrap;
+}
+
+.start-of {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.start-list time {
+  margin-inline-start: auto;
+}
+
+.start-changes {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  color: var(--aina-ink-muted);
+  font-size: 13px;
+  text-decoration: none;
+
+  & > svg {
+    width: 14px;
+    height: 14px;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  /* The ⋯ of a card shows on the card one is on. Still reached by the keyboard, which then shows it. */
+  .start-pins > li:not(:hover, :focus-within) > .start-pin-more:not([data-popup-open], [aria-expanded='true']) {
+    clip-path: inset(100%);
+  }
+  .start-list a:hover {
+    background: var(--aina-hover);
+  }
+}
+
+@container main (max-width: 760px) {
+  .start-pins {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px 12px;
+
+    & .thumb {
+      --frame: 104px;
+    }
+  }
+  .start-pin-more {
+    top: calc(104px + 6px);
+  }
+  .start-part {
+    margin-bottom: 28px;
+  }
+}
+
+@media (pointer: coarse) {
+  .start-list a {
+    min-height: 48px;
+  }
+  .start-pins .thumb > .thumb-name {
+    padding-inline-end: 40px;
+  }
+  .start-pin-more {
+    width: 44px;
+    height: 44px;
+    inset-inline-end: -10px;
+  }
+}

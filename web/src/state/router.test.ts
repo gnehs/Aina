@@ -45,3 +45,11 @@ test('the terminal and the browser of a project have an address, with what they 
     expect(router.hrefOf(router.toolRoute(projectId, tool))).toBe(`/p/prj_a/${tool}`)
   }
 })
+
+test('an address of the page of notifications leads to the home page, or to the changes', () => {
+  for (const search of ['', '?tab=errors']) expect(router.parseRoute('/notices', search)).toEqual({ name: 'home' })
+  expect(router.parseRoute('/notices', '?tab=changes')).toEqual(router.changesRoute)
+  expect(router.parseRoute('/changes')).toEqual(router.changesRoute)
+  expect(router.hrefOf(router.changesRoute)).toBe('/changes')
+  expect(router.hrefOf({ name: 'home' })).toBe('/')
+})

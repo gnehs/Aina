@@ -75,6 +75,9 @@ async function viewer(browser: Browser, options: BrowserContextOptions = {}) {
   })
   if (TODAY) await context.clock.install({ time: `${TODAY}T10:00:00+08:00` })
   await context.addInitScript(() => {
+    // Chromium's word that a ResizeObserver could not keep up within one frame, which toasts arriving as a page is
+    // opened bring about. Nothing is wrong by it: the rest is heard in the next frame.
+    window.addEventListener('error', (e) => e.message.startsWith('ResizeObserver loop') && e.preventDefault())
     document.addEventListener('securitypolicyviolation', (e) => {
       console.error(`CSP ${e.violatedDirective} blocked ${e.blockedURI || 'inline'} at ${e.sourceFile}:${e.lineNumber}`)
     })

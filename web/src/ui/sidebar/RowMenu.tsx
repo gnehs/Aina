@@ -29,9 +29,11 @@ import {
   type RowKey,
   type SectionId,
   type Tool,
+  type TreeNode,
   toolsFor,
 } from '../../domain'
 import { notify } from '../../state/feedback'
+import { isPinned, pinPage, refreshHome, unpinPage, useHome } from '../../state/home'
 import { pickAndImport } from '../../state/imports'
 import { useOfferedTools } from '../../state/offered'
 import {
@@ -207,6 +209,7 @@ function SectionMenu({ project, fromRow }: { project: Project; fromRow: boolean 
 
 export function RowMenu() {
   useWorkspace((s) => s.trees)
+  useHome()
   const offered = useOfferedTools()
 
   const onAction = (value: string) => {
@@ -245,6 +248,13 @@ export function RowMenu() {
       workspace.startRename(target.key, onPage ? 'title' : 'tree')
     } else if (value === 'new-section') {
       newSectionFor(project)
+    } else if (value === 'pin' || value === 'unpin') {
+      // On a project's row that stands for an app, it is the app.
+      const page = node ?? soleAppOf(project.id)
+      if (!page) return
+      const at = { projectId: project.id, nodeId: page.id }
+      if (value === 'unpin') void unpinPage(at)
+      else void pinPage({ ...at, kind: page.kind, title: page.title, icon: page.icon })
     } else if (value === 'icon') {
       // The picker opens beside what is still there: the row in the tree, or for the node's page the details.
       const beside = onPage
@@ -287,7 +297,8 @@ export function RowMenu() {
   }
 
   return (
-    <Menu controller={rowMenu} onAction={onAction}>
+    // Another device may have pinned or unpinned since the last look.
+    <Menu controller={rowMenu} onAction={onAction} onOpenChange={(open) => open && void refreshHome()}>
       <MenuContent<RowMenuPayload> className="aina-menu" align="start" sideOffset={4}>
         {(state) => {
           const target = targetOf(state.payload)
@@ -376,17 +387,30 @@ const history = (project: Project) =>
     </Item>
   ) : null
 
+/** Keeps a page on the home page. Nothing of an archived project is shown there. */
+function pinning(page: TreeNode, project: Project): ReactNode {
+  if (page.pending || project.lifecycle === 'retired') return null
+  const pinned = isPinned(page.id)
+  return (
+    <Item key="pin" value={pinned ? 'unpin' : 'pin'} icon={<AinaIcon name={pinned ? 'pin-off' : 'pin'} />}>
+      {pinned ? text.home.unpin : text.home.pin}
+    </Item>
+  )
+}
+
 function projectGroups(target: Target, onPage: boolean, tools: readonly Tool[]): ReactNode[][] {
   const { project } = target
+  const app = onPage ? null : soleAppOf(project.id)
   return [
     [
       open(onPage),
       // Where the row opens an app, the project's own page is here.
-      !onPage && soleAppOf(project.id) ? (
+      app ? (
         <Item key="home" value="home" icon={<AinaIcon name="home-2" />}>
           {text.projectMenu.home}
         </Item>
       ) : null,
+      app ? pinning(app, project) : null,
     ],
     [
       ...naming(target, onPage),
@@ -429,7 +453,7 @@ function nodeGroups(target: Target, onPage: boolean, own: boolean, extra: ReactN
   if (!node) return []
   const readOnly = isReadOnly(project)
   return [
-    [open(onPage)],
+    [open(onPage), pinning(node, project)],
     [
       ...naming(target, onPage, !onPage || own),
       !readOnly && node.kind === 'database' ? (

@@ -256,7 +256,6 @@ try {
         renewed.length = 0
         await page.evaluate(change)
         await page.goto(`${origin}/`)
-        await page.waitForURL(/\/p\//)
         for (const end = Date.now() + 5_000; !renewed.length && Date.now() < end; ) await page.waitForTimeout(50)
         await page.getByRole('link', { name: '行事曆' }).first().click()
         await page.goBack()

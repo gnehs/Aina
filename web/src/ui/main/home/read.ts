@@ -16,6 +16,8 @@ export type Look =
   | { readonly kind: 'cover'; readonly picture: string; readonly ground: string; readonly mark: string }
 
 type App = Output<'apps.get'>
+/** What of a page its picture is read by. The home page has no tree to give more. */
+export type Pictured = Pick<TreeNode, 'projectId' | 'id' | 'kind'>
 
 /** Runs what it is given `width` at a time, and skips what nobody waits for any more when its turn comes. */
 function lane(width: number) {
@@ -56,7 +58,7 @@ function lineOf({ type, props, content }: Block): Line | null {
   return { as: type === 'bulletListItem' || type === 'numberedListItem' ? 'item' : 'text', text }
 }
 
-async function readDoc({ projectId, id: nodeId }: TreeNode): Promise<Look | null> {
+async function readDoc({ projectId, id: nodeId }: Pictured): Promise<Look | null> {
   const r = await api.call('doc.blocks', { projectId, nodeId })
   const lines: Line[] = []
   for (const b of r.unchanged ? [] : r.blocks) {
@@ -66,7 +68,7 @@ async function readDoc({ projectId, id: nodeId }: TreeNode): Promise<Look | null
   return lines.length ? { kind: 'doc', lines } : null
 }
 
-async function readDatabase({ projectId, id: nodeId }: TreeNode, wanted: () => boolean): Promise<Look | null> {
+async function readDatabase({ projectId, id: nodeId }: Pictured, wanted: () => boolean): Promise<Look | null> {
   const at = { projectId, nodeId }
   const { tables } = await api.call('database.table_names', at)
   const table = tables[0]
@@ -88,7 +90,7 @@ async function readDatabase({ projectId, id: nodeId }: TreeNode, wanted: () => b
 }
 
 /** An app is known by its cover (docs/decisions/81): the server draws it, and says so when it is still the same. */
-async function readCover(node: TreeNode): Promise<Look | null> {
+async function readCover(node: Pictured): Promise<Look | null> {
   const kept = lookKept(node)
   const had = kept?.kind === 'cover' ? kept : null
   const r = await api.call('apps.cover', { projectId: node.projectId, nodeId: node.id, ...(had && { have: had.mark }) })
@@ -96,7 +98,7 @@ async function readCover(node: TreeNode): Promise<Look | null> {
   return r.picture ? { kind: 'cover', picture: r.picture, ground: r.ground, mark: r.mark } : null
 }
 
-const readers: Record<string, (node: TreeNode, wanted: () => boolean) => Promise<Look | null>> = {
+const readers: Record<string, (node: Pictured, wanted: () => boolean) => Promise<Look | null>> = {
   doc: readDoc,
   database: readDatabase,
   app: readCover,
@@ -107,10 +109,10 @@ const looks = new Map<string, Kept<Look>>()
 const KEPT = 200
 
 /** What was read last, however old. */
-export const lookKept = (node: TreeNode): Look | null => looks.get(node.id)?.value ?? null
+export const lookKept = (node: Pictured): Look | null => looks.get(node.id)?.value ?? null
 
 /** Null for what has nothing to show, and for what could not be read: its icon stands there instead. */
-export async function readLook(node: TreeNode, stamp: string, wanted: () => boolean): Promise<Look | null> {
+export async function readLook(node: Pictured, stamp: string, wanted: () => boolean): Promise<Look | null> {
   const read = readers[node.kind]
   const kept = looks.get(node.id)
   if (!read) return null
@@ -131,7 +133,7 @@ export async function readLook(node: TreeNode, stamp: string, wanted: () => bool
 
 const apps = new Map<string, { readonly stamp: string; readonly app: Promise<App | null> }>()
 /** The card of an app and the question about it ask at the same moment, once between them. */
-export function readApp({ projectId, id: nodeId }: TreeNode, stamp: string): Promise<App | null> {
+export function readApp({ projectId, id: nodeId }: Pictured, stamp: string): Promise<App | null> {
   const kept = apps.get(nodeId)
   if (kept?.stamp === stamp) return kept.app
   const app = inTurn(

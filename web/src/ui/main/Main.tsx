@@ -6,11 +6,11 @@ import {
   ancestorsOf,
   isNodeKind,
   isReadOnly,
-  landingProject,
   type NodeId,
   nodeKey,
   type Project,
   projectKey,
+  sectionOf,
   TOOLS,
   type Tool,
   type TreeNode,
@@ -18,7 +18,7 @@ import {
 } from '../../domain'
 import { useNewDrafts } from '../../state/drafts'
 import { useNoticeMark } from '../../state/notices'
-import { type NodeRoute, navigate, projectOfRoute, type Route, toolRoute } from '../../state/router'
+import { hrefOf, type NodeRoute, navigate, projectOfRoute, type Route, toolRoute } from '../../state/router'
 import { type TreeState, useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
 import { filesPage } from '../files/page'
@@ -43,7 +43,8 @@ import { writeIn } from './writing'
 
 const calendarPage = chunk(() => import('../calendar/CalendarPage'))
 const automationPage = chunk(() => import('../automation/AutomationPage'))
-const noticesPage = chunk(() => import('../notices/NoticesPage'))
+const changesPage = chunk(() => import('../start/ChangesPage'))
+const startPage = chunk(() => import('../start/StartPage'))
 
 /**
  * When the node being shown disappears (deleted here or by someone else, undone, rewound), go to the
@@ -83,6 +84,8 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
   const mark = useNoticeMark()
   const trees = useWorkspace((s) => s.trees)
   const project = projects.find((p) => p.id === projectOfRoute(route))
+  /** With no project in use, the home page says how to get one instead. */
+  const opens = projects.some((p) => sectionOf(p) !== 'retired')
   const tree: TreeState | undefined = project ? trees[project.id] : undefined
   const nodes = tree?.status === 'ready' ? tree.nodes : []
   const at = route.name === 'node' ? route.at : undefined
@@ -133,15 +136,34 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
           </IconButton>
         ) : null}
         <nav className="breadcrumb" aria-label={text.main.breadcrumb}>
-          {route.name === 'all-calendar' || route.name === 'notices' ? (
+          {route.name === 'all-calendar' || route.name === 'changes' || (route.name === 'home' && opens) ? (
             <ol>
               {away ? (
                 <li>
                   <Switcher route={route} />
                 </li>
               ) : null}
+              {route.name === 'changes' ? (
+                <li>
+                  <a
+                    href={hrefOf({ name: 'home' })}
+                    onClick={(e) => {
+                      e.preventDefault()
+                      navigate({ name: 'home' })
+                    }}
+                  >
+                    {text.home.title}
+                  </a>
+                </li>
+              ) : null}
               <li>
-                <span aria-current="page">{route.name === 'notices' ? text.notices.title : text.calendar.title}</span>
+                <span aria-current="page">
+                  {route.name === 'changes'
+                    ? text.notices.changes
+                    : route.name === 'home'
+                      ? text.home.title
+                      : text.calendar.title}
+                </span>
               </li>
             </ol>
           ) : project ? (
@@ -188,7 +210,7 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
 
       <div className="main-body">
         {route.name === 'all-calendar' ||
-        route.name === 'notices' ||
+        route.name === 'changes' ||
         (project && (route.name === 'files' || route.name === 'calendar' || route.name === 'automation')) ? (
           <OnDemand
             key={route.name}
@@ -198,7 +220,7 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
                 calendar: calendarPage,
                 'all-calendar': calendarPage,
                 automation: automationPage,
-                notices: noticesPage,
+                changes: changesPage,
               }[route.name]
             }
             fallback={
@@ -211,10 +233,22 @@ export function Main({ route, wide }: { route: Route; wide: boolean }) {
           />
         ) : (
           <>
-            <div className="main-scroll">
+            {/* A card held near an edge of the home page moves the page along (reorder.ts). */}
+            <div className="main-scroll" data-scrolls="">
               <Stranded />
               {route.name === 'home' ? (
-                landingProject(projects) ? null : (
+                opens ? (
+                  <OnDemand
+                    of={startPage}
+                    fallback={
+                      <div className="page">
+                        <Loading of="cards" count={4}>
+                          {text.main.loading}
+                        </Loading>
+                      </div>
+                    }
+                  />
+                ) : (
                   <NoProjects />
                 )
               ) : !project || tree?.status === 'missing' ? (

@@ -1264,7 +1264,7 @@ async function settings(p: Part, invite: Invite) {
     await dialog.getByRole('heading', { name: 'Passkey' }).waitFor()
     await page.keyboard.press('Escape')
     await dialog.waitFor({ state: 'hidden' })
-    assert(/\/p\//.test(page.url()), `a page under a dialog opened from its address: ${page.url()}`)
+    assert(new URL(page.url()).pathname === '/', `home is under a dialog opened from its address: ${page.url()}`)
   })
 }
 
@@ -1310,7 +1310,8 @@ async function makesTheFirst(p: Part, invite: Invite) {
     await name.press('Enter')
     await page.getByRole('heading', { name: '日記', level: 1 }).waitFor()
     await page.goto(BASE)
-    await page.getByRole('heading', { name: '日記', level: 1 }).waitFor()
+    await page.getByRole('heading', { name: '釘選' }).waitFor()
+    assert(new URL(page.url()).pathname === '/', `home stays home: ${page.url()}`)
     const { projects } = await call<{ projects: { id: string }[] }>(page, 'projects.list', {})
     await call(page, 'projects.retire', { projectId: projects[0]?.id })
     await page.goto(BASE)
@@ -1323,17 +1324,19 @@ async function makesTheFirst(p: Part, invite: Invite) {
 async function isAdded(p: Part, invite: Invite, host: Page) {
   const { page, step } = p
 
-  await step('被加進專案的人不用建立，也不用重新整理，直接看到那個專案', async () => {
+  await step('被加進專案的人不用建立，也不用重新整理，首頁和側邊欄直接出現', async () => {
     const name = `共用${tag}`
     await enter(page, invite, '小客')
     await page.goto(BASE)
     await page.getByRole('heading', { name: '還沒有專案', level: 1 }).waitFor()
     const { id } = await call<{ id: string }>(host, 'projects.create', { name })
     await call(host, 'members.add', { projectId: id, username: 'guest', role: 'use' })
-    await page.getByRole('heading', { name, level: 1 }).waitFor()
-    assert(page.url().endsWith(`/p/${id}`), `opened the shared project: ${page.url()}`)
+    await page.getByRole('heading', { name: '釘選' }).waitFor()
+    await openSidebar(page)
+    await page.getByRole('treeitem', { name, exact: true }).waitFor()
+    await closeSidebar(page)
     await page.goto(BASE)
-    await page.getByRole('heading', { name, level: 1 }).waitFor()
+    await page.getByRole('heading', { name: '釘選' }).waitFor()
     await shot(page, '43-shared-with-me')
   })
 
@@ -1383,7 +1386,7 @@ async function conflict(p: Part, invite: Invite) {
     for (const s of [a, b]) {
       await s.page.goto(await loginLink('twice'))
       await openLoginLink(s.page)
-      await s.page.waitForURL(/\/p\/prj_/)
+      await s.page.waitForURL(`${BASE}/`)
     }
     for (const s of [a, b]) {
       await s.page.goto(BASE)
@@ -1426,7 +1429,7 @@ async function notifications(p: Part) {
     await page.clock.install()
     await page.goto(await loginLink(USERNAME))
     await openLoginLink(page)
-    await page.waitForURL(/\/p\/prj_/)
+    await page.waitForURL(`${BASE}/`)
     await page.bringToFront()
     for (const name of names) {
       await page.getByRole('button', { name: '新增專案' }).click()

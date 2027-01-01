@@ -2,7 +2,8 @@
  * Moving items about in their list: by dragging, or by the arrow keys. An item is an element with
  * `data-item` and `data-lane`, and moves only among those of its lane in the same list. While one is
  * dragged nothing is reordered: it follows the pointer, the others step aside, and the move is said when
- * it is let go. Everything is measured anew at each step, so items may come and go meanwhile.
+ * it is let go. Everything is measured anew at each step, so items may come and go meanwhile. In a grid the
+ * items are all as large, and one takes the place of the one it is nearest to; arrow keys move nothing there.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import './reorder.css'
@@ -16,11 +17,11 @@ export type Move = {
   readonly of: number
 }
 type Options = {
-  readonly axis: 'x' | 'y'
+  readonly axis: 'x' | 'y' | 'grid'
   /** What a drag starts on, inside an item. */
   readonly grip: string
   /** What the arrow keys move. */
-  readonly keys: string
+  readonly keys?: string
   /** A finger has to rest first: a swipe scrolls the list. */
   readonly holds: boolean
   readonly onMove: (move: Move) => void
@@ -37,8 +38,9 @@ type Drag = {
   readonly pointer: number
   readonly touch: boolean
   readonly from: { readonly x: number; readonly y: number }
-  /** Where in the item it was taken hold of. */
+  /** Where in the item it was taken hold of, along the list; in a grid `grab` is across and `grabDown` down. */
   readonly grab: number
+  readonly grabDown: number
   at: { x: number; y: number }
   /** `resting`: a finger not yet long enough on it. */
   state: 'resting' | 'held' | 'dragging'
@@ -91,6 +93,7 @@ export function useReorder(options: Options) {
       const from = items.indexOf(el)
       const others = items.filter((o) => o !== el)
       const box = parent.getBoundingClientRect()
+      if (latest.current.axis === 'grid') return placeInGrid(el, items, box)
       const pointer = x ? drag.at.x - box.left + parent.scrollLeft : drag.at.y - box.top + parent.scrollTop
       const first = items[0]
       const last = items.at(-1)
@@ -106,6 +109,31 @@ export function useReorder(options: Options) {
       shift(el, want - offset(el))
       others.forEach((o, i) => {
         shift(o, i >= from && i < to ? -size(el) : i < from && i >= to ? size(el) : 0)
+      })
+      drag.move =
+        to === from ? null : { item: drag.item, before: others[to]?.dataset.item ?? null, at: to + 1, of: items.length }
+    }
+
+    function placeInGrid(el: HTMLElement, items: readonly HTMLElement[], box: DOMRect) {
+      if (!drag) return
+      const from = items.indexOf(el)
+      // Where each place is, which moving an item about does not change.
+      const places = items.map((o) => ({ x: o.offsetLeft, y: o.offsetTop }))
+      const here = places[from]
+      if (!here) return
+      const within = (at: number, all: readonly number[]) => Math.min(Math.max(...all), Math.max(Math.min(...all), at))
+      const xs = places.map((p) => p.x)
+      const ys = places.map((p) => p.y)
+      const left = within(drag.at.x - box.left - drag.grab, xs)
+      const top = within(drag.at.y - box.top - drag.grabDown, ys)
+      const far = places.map((p) => Math.hypot(p.x - left, p.y - top))
+      const to = far.indexOf(Math.min(...far))
+      el.style.translate = `${left - here.x}px ${top - here.y}px`
+      const others = items.filter((o) => o !== el)
+      others.forEach((o, i) => {
+        const was = places[i < from ? i : i + 1]
+        const now = places[i < to ? i : i + 1]
+        if (was && now) o.style.translate = was === now ? '' : `${now.x - was.x}px ${now.y - was.y}px`
       })
       drag.move =
         to === from ? null : { item: drag.item, before: others[to]?.dataset.item ?? null, at: to + 1, of: items.length }
@@ -200,7 +228,8 @@ export function useReorder(options: Options) {
         touch,
         from: at,
         at,
-        grab: x ? e.clientX - box.left : e.clientY - box.top,
+        grab: latest.current.axis === 'y' ? e.clientY - box.top : e.clientX - box.left,
+        grabDown: e.clientY - box.top,
         state: waits ? 'resting' : 'held',
         move: null,
         hold: waits
@@ -223,8 +252,9 @@ export function useReorder(options: Options) {
     }
 
     const keyed = (e: KeyboardEvent) => {
+      const grip = latest.current.axis === 'grid' ? undefined : latest.current.keys
       const item =
-        e.target instanceof Element ? e.target.closest(latest.current.keys)?.closest<HTMLElement>('[data-item]') : null
+        grip && e.target instanceof Element ? e.target.closest(grip)?.closest<HTMLElement>('[data-item]') : null
       const keys = x ? ['ArrowLeft', 'ArrowRight'] : ['ArrowUp', 'ArrowDown']
       const way = keys.indexOf(e.key)
       // Along a row the arrows are held with Alt and Shift, which no browser and no screen reader takes.

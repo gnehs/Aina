@@ -607,6 +607,7 @@ try {
     await ann.page.getByText(saved).first().waitFor()
     await dismissToasts(ann.page)
     await closeSettings(ann.page)
+    await ann.page.goto(projectUrl)
     await openShare(ann.page)
     await until(async () => (await inShare.inputValue()) === 'write', 'the dialog follows the settings')
   })
@@ -657,6 +658,7 @@ try {
       await phone.close()
     }
     await closeSettings(ann.page)
+    await ann.page.goto(projectUrl)
     await openShare(ann.page)
     await dialog.getByRole('radio', { name: /^可以寫入/ }).click()
     await ann.page.getByText('AI 夥伴現在可以寫入').first().waitFor()

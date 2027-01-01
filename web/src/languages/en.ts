@@ -364,7 +364,7 @@ export const text: WebWords = {
     loadFailed: 'Couldn’t load the project.',
     retry: 'Try again',
     noProjects: 'No projects yet',
-    noProjectsBody: 'When someone adds you to a project, it opens by itself. You can also create your own first.',
+    noProjectsBody: 'When someone adds you to a project, it shows up by itself. You can also create your own first.',
     createFirst: 'Create your first project',
     noneActive: 'No active projects',
     noneActiveBody: 'Archived projects are at the bottom of the sidebar.',
@@ -978,9 +978,6 @@ export const text: WebWords = {
   },
 
   notices: {
-    title: 'Notifications',
-    markWaiting: (n: number) => `Notifications, ${n} ${n === 1 ? 'thing is' : 'things are'} waiting for you`,
-    markErrors: 'Notifications, there are new errors',
     openSidebar: {
       waiting: 'Open sidebar, something is waiting for you',
       errors: 'Open sidebar, there are new errors',
@@ -990,14 +987,12 @@ export const text: WebWords = {
       errors: (project: string) => `${project}, switch projects and pages, there are new errors`,
     },
     waiting: 'Waiting for you',
-    errors: 'Errors',
     changes: 'Changes',
-    noWaiting: 'Nothing is waiting for you.',
-    noErrors: 'No new errors.',
     noChanges: 'No changes yet.',
     loadFailed: 'Couldn’t load notifications.',
     gotIt: 'Dismiss',
     gotAll: 'Dismiss all',
+    moreErrors: (n: number) => (n === 1 ? 'Show 1 more error' : `Show ${n} more errors`),
     automationFailed: (name: string) => `Automation “${name}” failed`,
     buildFailed: (app: string) => `“${app}” couldn’t be built`,
     appError: (app: string) => `A screen of “${app}” has an error`,
@@ -1008,6 +1003,22 @@ export const text: WebWords = {
     history: 'History',
     historyOf: (change: string) => `See history: ${change}`,
     more: 'Load more',
+  },
+
+  home: {
+    title: 'Home',
+    mark: (n: number) => `Home, ${n} ${n === 1 ? 'thing is' : 'things are'} waiting for you`,
+    pins: 'Pinned',
+    noPins: 'Choose “Pin to home” in the ⋯ menu of a page or of the sidebar, and the page shows up here.',
+    pin: 'Pin to home',
+    unpin: 'Unpin',
+    pinned: (name: string) => `Pinned “${name}” to home`,
+    forward: 'Move earlier',
+    back: 'Move later',
+    recent: 'Recently opened',
+    projects: 'Projects',
+    allChanges: 'See all changes',
+    loadFailed: 'Couldn’t load pinned and recently opened pages.',
   },
 
   calendar: {

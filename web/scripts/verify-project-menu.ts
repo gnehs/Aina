@@ -175,7 +175,7 @@ async function naming() {
     await ann.page.keyboard.press('ArrowRight')
     await ann.page.locator('[data-row-key^="n:"]').getByText('行程').click({ button: 'right' })
     const node = (await items(ann.page)).join('')
-    assert(node.startsWith('打開|改名換圖示新增|修改紀錄匯出…|'), `node: ${node}`)
+    assert(node.startsWith('打開釘到首頁|改名換圖示新增|修改紀錄匯出…|'), `node: ${node}`)
     await closeMenu(ann.page)
   })
 
@@ -691,10 +691,7 @@ async function leaving() {
     await ask.waitFor({ state: 'detached' })
     await line(doomed).waitFor({ state: 'detached' })
     await ann.page.getByRole('dialog').waitFor({ state: 'hidden' })
-    await until(
-      'on a project that is there',
-      async () => /^\/p\/[^/]+$/.test(path(ann.page)) && !path(ann.page).includes(doomed),
-    )
+    await until('on the home page', async () => path(ann.page) === '/')
     await ann.page.getByRole('heading', { level: 1 }).waitFor()
     assert(await ann.page.evaluate(() => document.activeElement !== null), 'the focus is somewhere')
     await dismissToasts(ann.page)

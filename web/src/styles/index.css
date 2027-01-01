@@ -335,9 +335,9 @@ textarea:where(:not([class*="aina-"])) {
   }
 }
 
-/* Rows of their own, over the projects: the calendar of all of them, and their notifications. */
+/* Rows of their own, over the projects: the home page, and the calendar of all of them. */
 .sidebar-calendar,
-.sidebar-notices {
+.sidebar-home {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -364,9 +364,10 @@ textarea:where(:not([class*="aina-"])) {
     color: var(--aina-icon-strong);
   }
 }
-.sidebar-notices {
+.sidebar-home + .sidebar-calendar {
   margin-block-start: 0;
-
+}
+.sidebar-home {
   & > .count {
     display: inline-flex;
     align-items: center;
@@ -384,13 +385,10 @@ textarea:where(:not([class*="aina-"])) {
       background: var(--lamp);
     }
   }
-  & > .new-dot {
-    margin-inline-start: auto;
-  }
 }
 @media (hover: hover) and (pointer: fine) {
   .sidebar-calendar:hover:not([aria-current="page"]),
-  .sidebar-notices:hover:not([aria-current="page"]) {
+  .sidebar-home:hover:not([aria-current="page"]) {
     background: var(--aina-hover);
   }
 }
@@ -398,7 +396,7 @@ textarea:where(:not([class*="aina-"])) {
 @media (pointer: coarse) {
   .account-button,
   .sidebar-calendar,
-  .sidebar-notices,
+  .sidebar-home,
   .sidebar-search {
     min-height: 44px;
   }
@@ -830,7 +828,7 @@ textarea:where(:not([class*="aina-"])) {
 @media (forced-colors: active) {
   .tree-row[data-current],
   .sidebar-calendar[aria-current="page"],
-  .sidebar-notices[aria-current="page"] {
+  .sidebar-home[aria-current="page"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;
   }

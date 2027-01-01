@@ -51,15 +51,21 @@ export function useSinceSeen(id: string): { readonly since: string; readonly saw
   return { since, saw }
 }
 
-/** Pages opened last, the newest first. Their ids only: whoever uses this browser next is not told what they were called. */
-type Page = readonly [ProjectId, NodeId]
+/**
+ * Pages opened last, the newest first. Their ids and when only: whoever uses this browser next is not told what
+ * they were called. One kept from before has no time.
+ */
+type Page = readonly [ProjectId, NodeId, openedAt?: number]
 const KEPT_PAGES = 8
 const pagesOf = (userId: string) => `aina-recent-${userId}`
+
+const isPage = (p: unknown): p is Page =>
+  Array.isArray(p) && typeof p[0] === 'string' && typeof p[1] === 'string' && (p.length === 2 || p.length === 3)
 
 export function recallPages(userId: string): readonly Page[] {
   try {
     const kept: unknown = JSON.parse(recall(pagesOf(userId)) ?? '[]')
-    return Array.isArray(kept) ? kept.filter((p): p is Page => Array.isArray(p) && p.length === 2) : []
+    return Array.isArray(kept) ? kept.filter(isPage) : []
   } catch {
     return []
   }
@@ -67,5 +73,5 @@ export function recallPages(userId: string): readonly Page[] {
 
 export function rememberPage(userId: string, projectId: ProjectId, nodeId: NodeId) {
   const others = recallPages(userId).filter(([, id]) => id !== nodeId)
-  remember(pagesOf(userId), JSON.stringify([[projectId, nodeId], ...others].slice(0, KEPT_PAGES)))
+  remember(pagesOf(userId), JSON.stringify([[projectId, nodeId, Date.now()], ...others].slice(0, KEPT_PAGES)))
 }

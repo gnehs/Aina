@@ -408,6 +408,15 @@ const walk = (takes: (screen: string) => boolean) => async (desk: Desk) => {
   await mine.goto(base + (screens.project ?? '/'))
   await embedDatabase(mine, screens.doc ?? '', screens.database ?? '')
   await putOnCalendar(mine, screens.database ?? '')
+  // The home page has cards and a line of what was opened, which the visit above to a page does not make.
+  if (takes('home')) {
+    for (const kind of ['doc', 'database', 'app']) {
+      const [, , projectId, , nodeId] = (screens[kind] ?? '').split('/')
+      await call(mine, 'pins.add', { projectId, nodeId })
+    }
+    await mine.goto(base + (screens.doc ?? '/'))
+    await settle(mine)
+  }
   for (const [screen, path] of Object.entries(screens)) {
     if (!takes(screen)) continue
     const go = async () => {
@@ -698,6 +707,26 @@ async function reach({ mine, l, width, base, screens: paths }: Desk) {
   await mine.locator('.browser-history').getByRole('button', { name: t.browser.history.clear }).click()
   await mine.getByRole('alertdialog').waitFor()
   await look('browser-history-clear')
+  await mine.keyboard.press('Escape')
+  // The menu of a card on the home page.
+  const [, , pinnedIn, , pinned] = (paths.doc ?? '').split('/')
+  await call(mine, 'pins.add', { projectId: pinnedIn, nodeId: pinned })
+  await mine.goto(`${base}/`)
+  await settle(mine)
+  // On a wide screen it shows on the card one is on.
+  await mine.locator('.start-pins > li').first().hover()
+  await mine.locator('.start-pin-more').first().click()
+  await mine.getByRole('menu').waitFor()
+  await look('home-pin-menu')
+  await mine.keyboard.press('Escape')
+  // A browser that has opened nothing yet lists the projects.
+  await mine.evaluate(() => {
+    for (const key of Object.keys(localStorage)) if (key.startsWith('aina-recent-')) localStorage.removeItem(key)
+  })
+  await mine.goto(`${base}/`)
+  await mine.locator('[aria-labelledby="start-projects"]').waitFor()
+  await settle(mine)
+  await look('home-new')
 }
 
 const ofServer = new Set(
@@ -802,9 +831,8 @@ async function lookAt({ l, width, row, step }: Job, port: number) {
     ...paths,
     ...Object.fromEntries(Object.entries(sections).map(([s, p]) => [`settings-${s}`, p])),
     'calendar-all': '/calendar',
-    notices: '/notices',
-    'notices-errors': '/notices?tab=errors',
-    'notices-changes': '/notices?tab=changes',
+    home: '/',
+    changes: '/changes',
   }
   await step(mine, `${l} ${width}: ${row.name}`, () => row.run({ mine, l, width, base, screens }))
   // Also after a failure: a page left open asks the stopped server for as long as the others take.

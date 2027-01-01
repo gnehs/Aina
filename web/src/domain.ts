@@ -217,15 +217,6 @@ export function inSidebarOrder(projects: readonly Project[], sections: readonly 
   ]
 }
 
-/**
- * What the home address opens: one of the person's own projects, then one shared with them, then a draft
- * waiting for them. A retired one never opens by itself.
- */
-export function landingProject(projects: readonly Project[]): Project | undefined {
-  const firstIn = (section: SidebarSection) => projects.find((p) => sectionOf(p) === section)
-  return firstIn('mine') ?? firstIn('shared') ?? firstIn('drafts')
-}
-
 const byPos = (a: TreeNode, b: TreeNode) => (a.pos < b.pos ? -1 : a.pos > b.pos ? 1 : a.id < b.id ? -1 : 1)
 
 export function childrenOf(nodes: readonly TreeNode[], parentId: NodeId | null): TreeNode[] {

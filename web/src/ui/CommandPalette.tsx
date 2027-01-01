@@ -26,10 +26,10 @@ import {
   allCalendarRoute,
   automationRoute,
   calendarRoute,
+  changesRoute,
   filesRoute,
   isServerSection,
   navigate,
-  noticesRoute,
   openProjectSettings,
   openSettings,
   projectOfRoute,
@@ -93,12 +93,16 @@ const placesIn = (project: Project, tools: readonly Tool[]): readonly Place[] =>
   },
 ]
 
-const notices: Place = {
-  value: 'notices|',
-  label: text.notices.title,
-  hint: text.calendar.allProjects,
-  icon: <AinaIcon name="bell" />,
-}
+/** The home page and what changed, which are in no project. */
+const everywhere: readonly Place[] = [
+  { value: 'home|', label: text.home.title, hint: text.calendar.allProjects, icon: <AinaIcon name="home-2" /> },
+  {
+    value: 'changes|',
+    label: text.notices.changes,
+    hint: text.calendar.allProjects,
+    icon: <AinaIcon name="history" />,
+  },
+]
 
 const allCalendar: Place = {
   value: 'all-calendar|',
@@ -181,7 +185,8 @@ export function CommandPalette() {
       const [blockId = '', tableId] = value.split('|').slice(3)
       workspace.jumpTo(a as ProjectId, b as NodeId, blockId, tableId || undefined)
     } else if (kind === 'all-calendar') navigate(allCalendarRoute)
-    else if (kind === 'notices') navigate(noticesRoute())
+    else if (kind === 'home') navigate({ name: 'home' })
+    else if (kind === 'changes') navigate(changesRoute)
     else if (kind === 'file') await openFile(a as ProjectId, b)
     else if (kind === 'project') navigate({ name: 'project', projectId: a as ProjectId })
     else if (kind === 'new-project') setPanel('newProject', true)
@@ -214,7 +219,7 @@ export function CommandPalette() {
     : (me ? recallPages(me.id) : []).flatMap(([, id]) => (id === at ? [] : (nodeById(id) ?? []))).slice(0, RECENT)
   const places = [
     ...(project ? placesIn(project, tools) : []),
-    notices,
+    ...everywhere,
     allCalendar,
     ...sections.filter((s) => (q || s === 'profile') && (!isServerSection(s) || me?.isAdmin)).map(settingsPlace),
   ].filter((p) => matches(p.label))

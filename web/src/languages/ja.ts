@@ -355,7 +355,7 @@ export const text: WebWords = {
     loadFailed: 'プロジェクトの内容を読み込めませんでした。',
     retry: '再試行',
     noProjects: 'プロジェクトはまだありません',
-    noProjectsBody: 'だれかがあなたをプロジェクトに追加すると、自動で開きます。自分で作ることもできます。',
+    noProjectsBody: 'だれかがあなたをプロジェクトに追加すると、自動で表示されます。自分で作ることもできます。',
     createFirst: '最初のプロジェクトを作成',
     noneActive: '使用中のプロジェクトはありません',
     noneActiveBody: 'アーカイブしたプロジェクトはサイドバーの下にあります。',
@@ -973,9 +973,6 @@ export const text: WebWords = {
   },
 
   notices: {
-    title: '通知',
-    markWaiting: (n: number) => `通知、${n}件が対応待ちです`,
-    markErrors: '通知、新しいエラーがあります',
     openSidebar: {
       waiting: 'サイドバーを開く、対応待ちがあります',
       errors: 'サイドバーを開く、新しいエラーがあります',
@@ -985,14 +982,12 @@ export const text: WebWords = {
       errors: (project: string) => `${project}、プロジェクトとページを切り替える、新しいエラーがあります`,
     },
     waiting: '対応待ち',
-    errors: 'エラー',
     changes: '変更履歴',
-    noWaiting: '対応待ちはありません。',
-    noErrors: '新しいエラーはありません。',
     noChanges: 'まだ変更はありません。',
     loadFailed: '通知を読み込めませんでした。',
     gotIt: '確認済み',
     gotAll: 'すべて確認済みにする',
+    moreErrors: (n: number) => `ほかの${n}件のエラーを表示`,
     automationFailed: (name: string) => `自動化「${name}」が失敗しました`,
     buildFailed: (app: string) => `「${app}」をビルドできませんでした`,
     appError: (app: string) => `「${app}」の画面でエラーが起きました`,
@@ -1003,6 +998,22 @@ export const text: WebWords = {
     history: '履歴',
     historyOf: (change: string) => `履歴を見る：${change}`,
     more: 'さらに読み込む',
+  },
+
+  home: {
+    title: 'ホーム',
+    mark: (n: number) => `ホーム、${n}件があなたの対応を待っています`,
+    pins: 'ピン留め',
+    noPins: 'ページやサイドバーの「⋯」で「ホームにピン留め」を選ぶと、そのページがここに出ます。',
+    pin: 'ホームにピン留め',
+    unpin: 'ピン留めを外す',
+    pinned: (name: string) => `「${name}」をホームにピン留めしました`,
+    forward: '前に移動',
+    back: '後ろに移動',
+    recent: '最近開いたページ',
+    projects: 'プロジェクト',
+    allChanges: 'すべての変更を見る',
+    loadFailed: 'ピン留めと最近開いたページを読み込めません。',
   },
 
   calendar: {

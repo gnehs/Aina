@@ -177,7 +177,7 @@ export function Details({ node, project }: { node: TreeNode; project: Project })
   return (
     <DetailsPanel
       actions={
-        canSeeHistory(project) || canExport(node.kind) || icon || extra.length ? (
+        project.lifecycle !== 'retired' || canSeeHistory(project) || canExport(node.kind) || icon || extra.length ? (
           <MenuTrigger
             controller={rowMenu}
             payload={{ key: nodeKey(node.id), mode: 'page', icon, extra }}

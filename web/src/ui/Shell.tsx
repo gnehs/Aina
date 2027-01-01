@@ -1,21 +1,14 @@
 import { Drawer, DrawerBackdrop, DrawerContent, DrawerTitle } from '@ui-sdk/react/drawer'
 import { Resizable, ResizableHandle, ResizablePanel } from '@ui-sdk/react/resizable'
 import { useEffect, useState } from 'react'
-import { landingProject } from '../domain'
 import { watchBrowsers } from '../state/browsers'
 import { noteDrafts } from '../state/drafts'
+import { refreshHome } from '../state/home'
 import { closeImport, useImportRequest } from '../state/imports'
 import { rememberPage } from '../state/lastView'
 import { watchNotices } from '../state/notices'
 import { arrivesHere, useSeen } from '../state/push'
-import {
-  closeSettings,
-  navigate,
-  projectOfRoute,
-  useProjectSettings,
-  useRoute,
-  useSettingsSection,
-} from '../state/router'
+import { closeSettings, projectOfRoute, useProjectSettings, useRoute, useSettingsSection } from '../state/router'
 import { terminalActivity } from '../state/terminals'
 import { useUploads } from '../state/uploads'
 import { useWorkspace, workspace } from '../state/workspace'
@@ -75,11 +68,8 @@ export default function Shell() {
     if (route.name === 'node' && me && !route.at) rememberPage(me, route.projectId, route.nodeId)
   }, [route, me])
 
-  useEffect(() => {
-    if (route.name !== 'home') return
-    const first = landingProject(projects)
-    if (first) navigate({ name: 'project', projectId: first.id }, { replace: true })
-  }, [route, projects])
+  // For the menus that say whether a page is pinned.
+  useEffect(() => void (me && refreshHome()), [me])
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

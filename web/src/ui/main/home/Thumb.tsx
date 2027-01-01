@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react'
 import type { TreeNode } from '../../../domain'
 import { text } from '../../../text'
 import { NodeIcon } from '../../icons'
-import { type Look, lookKept, readApp, readLook } from './read'
+import { type Look, lookKept, type Pictured, readApp, readLook } from './read'
 
 /** A little before it is scrolled to. */
 const NEAR = '160px'
@@ -19,9 +19,10 @@ export default function Thumb({
   stamp,
   say,
 }: {
-  node: TreeNode
+  node: Pictured & Pick<TreeNode, 'icon' | 'pending'>
   stamp: string
-  say: (standing: string) => void
+  /** Left out where whether an app is live is not said, and so not asked. */
+  say?: (standing: string) => void
 }) {
   const frame = useRef<HTMLDivElement>(null)
   const [look, setLook] = useState<Look | null>(() => lookKept(node))
@@ -39,7 +40,7 @@ export default function Thumb({
     if (!seen || node.pending) return
     let live = true
     void readLook(node, stamp, () => live).then((next) => live && setLook(next))
-    if (node.kind === 'app')
+    if (say && node.kind === 'app')
       void readApp(node, stamp).then((app) => {
         if (!live || !app) return
         const { notLive, takenDown } = text.app.standing

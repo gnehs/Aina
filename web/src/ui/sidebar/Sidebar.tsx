@@ -5,16 +5,8 @@ import { useMemo } from 'react'
 import { groupProjects, type Me, nodeKey, projectKey, sectionOf } from '../../domain'
 import { notify, reportFailure } from '../../state/feedback'
 import { useInstalled } from '../../state/install'
-import { useNoticeMark, useNotices } from '../../state/notices'
-import {
-  allCalendarRoute,
-  hrefOf,
-  navigate,
-  noticesRoute,
-  openSettings,
-  projectOfRoute,
-  type Route,
-} from '../../state/router'
+import { useNotices } from '../../state/notices'
+import { allCalendarRoute, hrefOf, navigate, openSettings, projectOfRoute, type Route } from '../../state/router'
 import { reloadSaved } from '../../state/unsaved'
 import { useWorkspace, workspace } from '../../state/workspace'
 import { text } from '../../text'
@@ -93,6 +85,8 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
         </span>
       </button>
 
+      <HomeLink current={route.name === 'home'} />
+
       <a
         className="sidebar-calendar"
         href={hrefOf(allCalendarRoute)}
@@ -107,8 +101,6 @@ export function Sidebar({ route, beside, onClose }: { route: Route; beside?: boo
         <AinaIcon name="calendar" />
         {text.calendar.title}
       </a>
-
-      <NoticesLink current={route.name === 'notices'} />
 
       <p id={HELP_ID} hidden>
         {text.sidebar.treeHelp}
@@ -299,34 +291,29 @@ function AccountMenu({ me }: { me: Me | null }) {
   )
 }
 
-/** To the page of notifications, with how much waits there, or a dot when something only went wrong. */
-function NoticesLink({ current }: { current: boolean }) {
+/** To the home page, with how much there waits to be looked at: what waits for an answer and what went wrong. */
+function HomeLink({ current }: { current: boolean }) {
   const { notices } = useNotices()
-  const mark = useNoticeMark()
-  const waiting = notices?.waiting.length ?? 0
+  const count = notices ? notices.waiting.length + notices.errors.length : 0
   return (
     <a
-      className="sidebar-notices"
-      href={hrefOf(noticesRoute())}
+      className="sidebar-home"
+      href={hrefOf({ name: 'home' })}
       aria-current={current ? 'page' : undefined}
-      aria-label={
-        mark === 'waiting' ? text.notices.markWaiting(waiting) : mark ? text.notices.markErrors : text.notices.title
-      }
+      aria-label={count ? text.home.mark(count) : text.home.title}
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.shiftKey) return
         e.preventDefault()
         setPanel('drawer', false)
-        navigate(noticesRoute())
+        navigate({ name: 'home' })
       }}
     >
-      <AinaIcon name="bell" />
-      {text.notices.title}
-      {mark === 'waiting' ? (
+      <AinaIcon name="home-2" />
+      {text.home.title}
+      {count ? (
         <span className="count" aria-hidden="true">
-          {waiting}
+          {count}
         </span>
-      ) : mark ? (
-        <span className="new-dot" aria-hidden="true" />
       ) : null}
     </a>
   )
