@@ -484,7 +484,7 @@ Backends and the terminal commands of all projects share the memory of the termi
 
 ## Notifications on your phone and computer
 
-Everything that waits for you, in all your projects, is also listed on the “Notifications” page in the sidebar, along with errors and recent changes.
+Everything that waits for you, in all your projects, is also listed on the home page, along with errors. Recent changes are behind the link at its bottom.
 
 Aina can show a notification when something waits for you while you’re away: an approval, an agent asking for help, an app your agent put live, or a failed automation. Pressing it opens that screen. The text says only which of the four it is.
 
