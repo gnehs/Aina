@@ -22,6 +22,7 @@ import {
   type SectionId,
   type TreeNode,
 } from '../domain'
+import { language } from '../language'
 import { text } from '../text'
 import { actorName, failureOf, notify, reportFailure, takeBack } from './feedback'
 import { latest } from './latest'
@@ -37,6 +38,7 @@ import {
   reordered,
   sectionIds,
 } from './sections'
+import { anyUnsaved } from './unsaved'
 
 type Apply = (nodes: readonly TreeNode[]) => readonly TreeNode[]
 /**
@@ -485,6 +487,10 @@ function startOver() {
   location.reload()
 }
 
+/** A page the browser kept from an earlier visit, which it may show without asking the server. */
+const keptFromBefore = () =>
+  performance.getEntriesByType('navigation').some((e) => 'type' in e && e.type === 'back_forward')
+
 export const workspace = {
   /**
    * Makes a node from a file of the library. The tree is read first, so the write carries a basis that has
@@ -520,10 +526,15 @@ export const workspace = {
 
   /** The page that says Aina cannot be reached stays while this tries again. */
   async boot() {
+    const loggedInHere = state.status === 'signed-out'
     if (state.status !== 'offline') set({ status: 'booting' })
     try {
       const me = await api.whoAmI()
       if (person !== null && person !== me.username) return startOver()
+      // The login page is in the browser's language, and a kept page in the one chosen back then. Any other page
+      // is as the server just gave it: loading that again would change nothing, and never end.
+      const otherLanguage = me.language !== null && me.language !== language
+      if (otherLanguage && (loggedInHere || keptFromBefore()) && !anyUnsaved()) return location.reload()
       person = me.username
       actAs(me.id)
       set({ me })

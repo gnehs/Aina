@@ -11,7 +11,7 @@ export type Holder = {
 }
 
 const holders = new Set<Holder>()
-const anyUnsaved = () => [...holders].some((h) => h.unsaved())
+export const anyUnsaved = () => [...holders].some((h) => h.unsaved())
 const send = () => {
   for (const h of holders) h.send?.()
 }

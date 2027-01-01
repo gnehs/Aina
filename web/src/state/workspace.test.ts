@@ -1,5 +1,5 @@
 /** The real workspace and API client, against a server this file plays: one project, changed behind the page's back. */
-import { afterAll, beforeAll, beforeEach, expect, test } from 'bun:test'
+import { afterAll, beforeAll, beforeEach, expect, spyOn, test } from 'bun:test'
 import type { NodeId, ProjectId } from '../domain'
 
 type Wire = {
@@ -34,8 +34,12 @@ const server = {
   waiting: 'a draft',
   /** The clock of every page. */
   written: 1,
+  /** What the person chose to read, perhaps on another device. */
+  language: null as string | null,
+  signedOut: false,
 }
-const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' })
+const doc = Object.assign(new EventTarget(), { visibilityState: 'visible', documentElement: { lang: 'en' } })
+let reloads = 0
 const project = { id: projectId, name: '旅行', icon: null, role: 'owner', lifecycle: 'active', draft: null }
 const others = ['乙', '丙'].map((name) => ({ ...project, id: name, name }))
 /** The list as the server has it after the moves it was given. */
@@ -56,7 +60,7 @@ type Asked = {
 function answer(action: string, input: Asked) {
   switch (action) {
     case 'account.me':
-      return { value: { id: 'ann', username: 'ann' } }
+      return { value: { id: 'ann', username: 'ann', language: server.language } }
     case 'account.start':
       return { value: { open: null } }
     case 'projects.list': {
@@ -116,13 +120,14 @@ function answer(action: string, input: Asked) {
 const globals = {
   window: new EventTarget(),
   document: doc,
-  location: { pathname: '/', search: '', hash: '', origin: 'http://localhost' },
+  location: { pathname: '/', search: '', hash: '', origin: 'http://localhost', reload: () => void reloads++ },
   history: { state: null },
   localStorage: { getItem: () => null, setItem() {} },
   fetch: async (path: string, init: { body: string }) => {
     const action = path.replace('/api/actions/', '')
     server.asked.push(action)
     if (server.offline) throw new TypeError('Failed to fetch')
+    if (server.signedOut) return Response.json({ ok: false, error: { code: 'unauthenticated', message: '' } })
     if (server.refuses && action === 'tree.rename_node') {
       await server.slow.get(action)
       return Response.json({ ok: false, error: { code: 'internal', message: '' } })
@@ -142,6 +147,7 @@ const globals = {
 
 const before = new Map<string, PropertyDescriptor | undefined>()
 let mods: typeof import('./workspace')
+let hold: typeof import('./unsaved').hold
 let stop: () => void
 beforeAll(async () => {
   for (const [k, value] of Object.entries(globals)) {
@@ -149,6 +155,7 @@ beforeAll(async () => {
     Object.defineProperty(globalThis, k, { value, configurable: true, writable: true })
   }
   mods = await import('./workspace')
+  hold = (await import('./unsaved')).hold
   await mods.workspace.boot()
   stop = mods.workspace.watchProjects()
 })
@@ -169,7 +176,10 @@ beforeEach(async () => {
     offline: false,
     sections: [],
     filed: new Map(),
+    language: null,
+    signedOut: false,
   })
+  reloads = 0
   order = [projectId, '乙', '丙']
   await mods.workspace.refreshProjects()
   server.rev++
@@ -411,4 +421,43 @@ test('the clock of a page is there while it is watched, and never an old one aft
   await answer()
   expect(mods.getWorkspace().clocks[page]).toBeUndefined()
   expect(mods.getWorkspace().clocks[projectId]).toBe(server.rev)
+})
+
+/** Logs in on the login page, which is in the browser's language: English here. */
+const logIn = async (language: string | null) => {
+  server.signedOut = true
+  await mods.workspace.boot()
+  expect(mods.getWorkspace().status).toBe('signed-out')
+  Object.assign(server, { signedOut: false, language })
+  await mods.workspace.boot()
+}
+
+test('logging in loads the page again in the language the person chose, and only when it is another one', async () => {
+  await logIn('zh-TW')
+  expect(reloads).toBe(1)
+  await logIn('en')
+  await logIn(null)
+  expect(reloads).toBe(1)
+  expect(mods.getWorkspace().status).toBe('ready')
+})
+
+test('text that is not saved yet is not lost to another language', async () => {
+  const release = hold({ unsaved: () => true })
+  await logIn('zh-TW')
+  release()
+  expect(reloads).toBe(0)
+  expect(mods.getWorkspace().status).toBe('ready')
+})
+
+test('a page a browser kept from before is loaded again once, and a server that gives the same one is not asked forever', async () => {
+  const came = spyOn(performance, 'getEntriesByType')
+  server.language = 'zh-TW'
+  came.mockReturnValue([{ type: 'back_forward' } as PerformanceNavigationTiming])
+  await mods.workspace.boot()
+  expect(reloads).toBe(1)
+  came.mockReturnValue([{ type: 'reload' } as PerformanceNavigationTiming])
+  await mods.workspace.boot()
+  came.mockRestore()
+  expect(reloads).toBe(1)
+  expect(mods.getWorkspace().status).toBe('ready')
 })

@@ -2,7 +2,8 @@
  * The built web app in each of its languages (docs/decisions/59), in Chromium and WebKit against a real server:
  * the login page, a doc, a database and the settings all say something in that language, its own
  * numbers and font are used, and no other language is fetched. Then a person chooses another language while a
- * page they just made is still on its way: it arrives, and only then the page loads again.
+ * page they just made is still on its way: it arrives, and only then the page loads again. Beside that, a phone in
+ * English follows what its person chose on the computer, when they log in and when they come back to an old page.
  * Screenshots go to web/out/languages/.
  *
  *   VERIFY_PORT=4000 bun scripts/verify-languages.ts   (after build:web; WebKit from PLAYWRIGHT_BROWSERS_PATH)
@@ -16,7 +17,7 @@ import { text as en } from '../src/languages/en'
 import { text as ja } from '../src/languages/ja'
 import { text as zhCN } from '../src/languages/zh-CN'
 import { type WebWords, text as zhTW } from '../src/text'
-import { assert, call, createScript, setupLink, startServer, stopServer } from './harness'
+import { assert, call, createScript, setupLink, signUp, startServer, startWorkspace, stopServer } from './harness'
 
 const PORT = Number(process.env.VERIFY_PORT ?? 3996)
 const BASE = `http://localhost:${PORT}`
@@ -31,7 +32,7 @@ const dates = {
 /** What BlockNote says itself in each. */
 const packages = { 'zh-TW': '粗體', en: 'Bold', ja: '太字', 'zh-CN': '加粗' }
 
-const { step, open, openTab, shot, measured, finish } = createScript({
+const { step, track, open, openTab, shot, measured, finish } = createScript({
   name: 'languages',
   expected: /status of 401/,
   pictures: {},
@@ -69,6 +70,47 @@ async function visit(
   })
   return { context, page: await openTab(context) }
 }
+
+/** Chosen on a computer, read on a phone whose browser is in English. */
+async function phoneFollows() {
+  const step = track()
+  const { base, setup, browser, stop } = await startWorkspace(PORT + 1, {
+    env: { AINA_BROWSER: 'off', AINA_TERMINAL: 'off' },
+  })
+  const computer = await open(browser)
+  const phone = await open(browser, { mobile: true, screen: { locale: 'en-US' } })
+  const choose = (language: Language) =>
+    call(computer.page, 'account.update_profile', { displayName: '小安', timezone: 'Asia/Taipei', language })
+  /** The workspace, empty as it is, in words of `l`. */
+  const reads = (l: Language) =>
+    phone.page.getByRole('button', { name: words[l].main.createFirst, exact: true }).waitFor()
+
+  await step(
+    phone.page,
+    'logging in on a phone in English opens Aina in the language chosen on the computer',
+    async () => {
+      await signUp(computer.page, setup)
+      await call(computer.page, 'account.set_password', { newPassword: password })
+      const { username } = await call<{ username: string }>(computer.page, 'account.me', {})
+      await choose('zh-TW')
+      await phone.page.goto(base)
+      await phone.page.getByRole('heading', { name: en.signIn.title, exact: true }).waitFor()
+      await phone.page.locator('input[name="username"]').fill(username)
+      await phone.page.locator('input[type="password"]').fill(password)
+      await phone.page.locator('button[type="submit"]').first().click()
+      await reads('zh-TW')
+    },
+  )
+  await step(phone.page, 'going back to a page from before another language was chosen', async () => {
+    await phone.page.goto(`${base}/healthz`)
+    await choose('ja')
+    await phone.page.goBack()
+    await reads('ja')
+  })
+  await browser.close()
+  await stop()
+}
+const phone = phoneFollows()
 
 const browser = await chromium.launch()
 const ann = await open(browser)
@@ -176,6 +218,7 @@ await step(ann.page, 'choosing another language waits for a page on its way, the
   assert(order.join() === 'chosen ja,made', order.join())
 })
 
+await phone
 for (const e of engines) await e.browser.close()
 await stopServer(server)
 rmSync(work, { recursive: true, force: true })
