@@ -12,6 +12,7 @@ import { text } from '../core/text'
 import type { Gate, Gone, Handle } from '../gate/gate'
 import type { AinaDb } from '../store/aina-db'
 import type { ProjectStores } from '../store/project-store'
+import type { Vault } from '../store/vault'
 import { eventRecord } from './services'
 
 /** A project's links, all together. Whoever wants more pages shown shares the page they are under. */
@@ -25,9 +26,16 @@ type Deps = {
   readonly stores: ProjectStores
   readonly siteUrl: () => string
   readonly gate: Gate
+  readonly vault: Vault
 }
 
-export function createViewLinks({ aina, stores, siteUrl, gate }: Deps) {
+export function createViewLinks({ aina, stores, siteUrl, gate, vault }: Deps) {
+  /** Ties a sealed secret to its own row, so one moved to another row no longer opens (store/vault.ts). */
+  const place = (id: ViewLinkId) => `view-link:${id}`
+
+  // Seal the secrets that an upgrade left in the clear. Runs once, when the server builds its services.
+  for (const { id, secret } of aina.viewLinks.legacy()) aina.viewLinks.seal(id, secret, vault.seal(place(id), secret))
+
   const logged = (project: ProjectId, meta: WriteMeta, detail: ChangeDetail, fn: () => void) => {
     aina.withEvent(project, eventRecord(meta, 0, detail), fn)
     stores.drainEvents(project)
@@ -45,7 +53,7 @@ export function createViewLinks({ aina, stores, siteUrl, gate }: Deps) {
           /** null for the whole project. */
           page: node && { title: node.title, kind: node.kind, icon: node.icon },
           library: l.library,
-          url: `${siteUrl()}/share#${l.secret}`,
+          url: `${siteUrl()}/share#${(l.sealed && vault.open(place(l.id), l.sealed)) ?? ''}`,
           at: l.at,
         }
       }),
@@ -75,16 +83,20 @@ export function createViewLinks({ aina, stores, siteUrl, gate }: Deps) {
         h.project.id,
         meta,
         { change: 'link_opened', node: nodeId, title: node ? node.title : null, library },
-        () =>
+        () => {
+          const id = newId.viewLink()
+          const secret = randomBytes(32).toString('base64url')
           aina.viewLinks.add({
-            id: newId.viewLink(),
+            id,
             project: h.project.id,
             node: nodeId,
             library,
-            secret: randomBytes(32).toString('base64url'),
+            secret,
+            sealed: vault.seal(place(id), secret),
             madeBy: actor.userId,
             at: new Date().toISOString(),
-          }),
+          })
+        },
       )
       return list(h)
     },

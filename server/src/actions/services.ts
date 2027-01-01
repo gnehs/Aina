@@ -47,6 +47,7 @@ import type { AinaDb, SecurityActor, SecurityEvent, SecurityEventKind } from '..
 import { failpoint } from '../store/failpoint'
 import type { PersonaFacts } from '../store/personas'
 import type { ProjectStores } from '../store/project-store'
+import type { Vault } from '../store/vault'
 import type { About } from './about'
 import type { Addresses } from './addresses'
 import { createAppAccess } from './app-access'
@@ -124,6 +125,7 @@ export type ServiceDeps = {
   readonly aina: AinaDb
   readonly stores: ProjectStores
   readonly gate: Gate
+  readonly vault: Vault
   readonly snapshots: Snapshots
   readonly tables: TableResolver
   readonly credentials: CredentialOps
@@ -986,7 +988,7 @@ export function createServices(deps: ServiceDeps) {
     },
   }
 
-  const viewLinks = createViewLinks({ aina, stores, gate, siteUrl: deps.siteUrl })
+  const viewLinks = createViewLinks({ aina, stores, gate, siteUrl: deps.siteUrl, vault: deps.vault })
   const sharing = createSharing({
     aina,
     stores,

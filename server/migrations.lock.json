@@ -27,6 +27,7 @@
   "migrations/aina/0019_maps.sql": "2c165a8d395013bf75ac3dd6344981c84e82334eaaa4f2ece9a22291ba6887b6",
   "migrations/aina/0020_built_in_tools.sql": "d8663c29811245b43d3bf6f9e80112699722381d1675cbd0aa81b68c57ce9df0",
   "migrations/aina/0021_calendar_feeds.sql": "50aaf4d3f72f31e38d28c6e1aea38b5282c749e30b1b7f5395b5374f49250104",
+  "migrations/aina/0022_view_link_secret.sql": "ffc03956fd340bb77a8fb0e68c4da7183265a0ad9883ec3090728f71e61d1b96",
   "migrations/log/0001_init.sql": "b9ebd5ebf50bb773cb9231c668ed8ef8283a265c0cb73c85c1af7115ea6b53fb",
   "migrations/log/0002_app_runs.sql": "9d46e4f6f334d66a1c8156128ee872d6f20074d6ba0941685bfe4fbbae90f3c6",
   "migrations/log/0003_point_builds.sql": "4fdf4cdb4950656b964621c90e01f8f364c65f4def48155efdd53a03275d0a63",

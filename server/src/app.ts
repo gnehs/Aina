@@ -646,6 +646,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
       connect: nothing,
       // These work on what the stores hand them, only while they are asked to.
       gate: nothing,
+      vault: nothing,
       snapshots: nothing,
       exports: nothing,
       drawing: nothing,
@@ -751,6 +752,7 @@ export function openAina(dataDir: string, site: SiteOptions = {}) {
     aina,
     stores,
     gate,
+    vault,
     snapshots,
     tables: resolveTable,
     credentials,
