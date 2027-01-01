@@ -30,6 +30,7 @@ import {
 } from '../programs/linux-steps'
 import { endUser, everyone } from '../programs/linux-users'
 import { startProxy } from '../programs/proxy'
+import { namespaceFilter } from '../programs/seccomp'
 import { answerAt, takeSpares } from './dev'
 import type { Problem } from './protocol'
 import {
@@ -79,7 +80,10 @@ export function createLinux(opts: {
   const found = opts.tools ?? findTools()
   if ('missing' in found) return withoutTools(found.missing)
   const tools = found
-  const steps = createSteps(tools)
+  // A project's commands cannot unshare into a fresh namespace after their sandbox is set up. Written in
+  // prepare(), read by setpriv as the project user, so it is world-readable in the pass-through runtime dir.
+  const noNamespaces = join(opts.runtime, 'no-namespaces')
+  const steps = createSteps(tools, noNamespaces)
   const open = new Set<number>()
 
   const runNow = ({ argv, cwd, env }: Start) =>
@@ -100,6 +104,7 @@ export function createLinux(opts: {
     rmSync(opts.runtime, { recursive: true, force: true })
     mkdirSync(opts.runtime, { recursive: true, mode: 0o711 })
     chmodSync(opts.runtime, 0o711)
+    writeFileSync(noNamespaces, namespaceFilter(), { mode: 0o644 })
   }
 
   /** The owner of the folder is the project's user (users.ts). A number is never given twice, or what an old project left behind would be the new one's. */

@@ -368,7 +368,9 @@ sys.exit(0 if ctypes.CDLL(None).ptrace(16, pid, 0, 0) == 0 else 1)`,
           tries.push(`cat /proc/${pid}/environ`, `ls /proc/${pid}/cwd/`, `nsenter --net=/proc/${pid}/ns/net true`)
         }
         tries.push(
-          ...['mount -t tmpfs x /mnt', 'unshare -Urm mount -t tmpfs x /mnt', 'setpriv --reuid 0 id', 'su -c true'],
+          // A fresh user namespace would hand back every capability inside it (decision 16): seccomp refuses it.
+          ...['mount -t tmpfs x /mnt', 'unshare -Urm mount -t tmpfs x /mnt', 'unshare -U true', 'unshare -Urn id'],
+          ...['setpriv --reuid 0 id', 'su -c true'],
           ...['touch /run/aina-test', `kill -0 ${t.pid}`],
           `curl -s --noproxy '*' --max-time 2 http://${gateway()}/`,
         )

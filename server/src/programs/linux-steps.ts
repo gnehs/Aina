@@ -110,7 +110,12 @@ export function findTools(path = systemPath): Tools | { readonly missing: ToolNa
   return found as Tools
 }
 
-export function createSteps(t: Tools) {
+/**
+ * `guard`: a seccomp filter (programs/seccomp.ts) put on a project's commands so they cannot unshare into a
+ * fresh namespace after the setup steps made their sandbox. The setup itself runs before it is installed.
+ */
+export function createSteps(t: Tools, guard?: string) {
+  const guarded = guard ? { calls: guard } : undefined
   const limits = ({ oom, processes, also = [] }: Limits) => [
     ...[t.choom, '-n', `${oom}`, '--'],
     ...[t.prlimit, `--nproc=${processes}:${processes}`, '--core=0', ...also, '--'],
@@ -152,7 +157,7 @@ export function createSteps(t: Tools) {
   const command = (processes: number): Limits => ({ oom: 500, processes })
 
   /** In a new network that holds nothing but loopback. */
-  const alone = (uid: number, held: Limits, argv: readonly string[], within: Within, closed?: Closed) =>
+  const alone = (uid: number, held: Limits, argv: readonly string[], within: Within, closed?: Partial<Closed>) =>
     start([
       ...[...limits(held), ...asUser(uid)],
       ...[t.unshare, '--user', '--map-current-user', '--keep-caps', '--net', '--ipc', '--'],
@@ -164,7 +169,8 @@ export function createSteps(t: Tools) {
     /** Only as another user. For small jobs of this program itself. */
     user: (uid: number, argv: readonly string[]) => start([...asUser(uid), ...argv]),
     /** A project's place, in a new network of its own. */
-    apart: (uid: number, processes: number, argv: readonly string[]) => alone(uid, command(processes), argv, system),
+    apart: (uid: number, processes: number, argv: readonly string[]) =>
+      alone(uid, command(processes), argv, system, guarded),
     /** The same with limits and surroundings of one's own, and shut off as `closed` says, for what runs by itself. */
     alone,
     /** In the network that process `holder` keeps. */
@@ -172,7 +178,7 @@ export function createSteps(t: Tools) {
       start([
         ...[...limits(command(processes)), ...asUser(uid)],
         ...[t.nsenter, '--preserve-credentials', '--user', '--net', '--ipc', '-t', `${holder}`, '--'],
-        ...[...withoutRights(), ...as(within), ...argv],
+        ...[...withoutRights(guarded), ...as(within), ...argv],
       ]),
   }
 }

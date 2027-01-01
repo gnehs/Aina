@@ -29,9 +29,11 @@ Agent ─MCP─┐
 
 實驗在 Ubuntu 24.04、Docker 29.5、kernel 6.8（`apparmor_restrict_unprivileged_userns=1`），腳本在 `assets/terminal-probes/`。
 
-容器 `cap_drop: ALL`，只加 `SETUID SETGID CHOWN KILL DAC_OVERRIDE FOWNER SYS_RESOURCE`，加上 `no-new-privileges`、`read_only` 和瀏覽器用的那份 seccomp。每個指令經過：`prlimit` → `setpriv` 換成專案的使用者 → 進專案自己的空網路（只開 loopback）→ 丟掉所有 capability → 套上專案的環境變數和工作目錄。
+容器 `cap_drop: ALL`，只加 `SETUID SETGID CHOWN KILL DAC_OVERRIDE FOWNER SYS_RESOURCE`，加上 `no-new-privileges`、`read_only` 和瀏覽器用的那份 seccomp。每個指令經過：`prlimit` → `setpriv` 換成專案的使用者 → 進專案自己的空網路（只開 loopback）→ 丟掉所有 capability → 擋下開新 namespace 的系統呼叫 → 套上專案的環境變數和工作目錄。
 
 **專案的東西到最後一步才生效。** 前面幾步有的還是 root，有的還在容器的網路裡，所以用到的程式都是啟動時從固定的 PATH 找好的絕對路徑，環境變數是固定的，工作目錄是 `/`。專案的 PATH 和其他變數由最後的 `env` 套上，那時已經是專案自己的使用者，也已經在自己的網路裡。`chown`、`du`、清除程序用的程式也一樣。這些步驟都在 `server/src/programs/linux-steps.ts`，APP 的後端也用同一份（決定 28）。
+
+**丟掉 capability 還不夠擋巢狀 namespace。** 沙箱用 `unshare` 和 `nsenter` 建起來，所以容器的那份 seccomp 放行這些呼叫。但專案的指令自己再 `unshare -U` 開一個新的 user namespace，在裡面就又是有完整 capability 的 root，等於打開整塊核心攻擊面（歷年提權漏洞多在這裡）。所以沙箱設好、`setpriv` 換成專案使用者之後，最後一步用 `setpriv --seccomp-filter` 再套一層 seccomp（`server/src/programs/seccomp.ts`），對指令和它啟動的每個程序拒絕 `unshare`、`setns` 和帶 namespace 旗標的 `clone`。設定本身在這層之前跑，所以不受影響；APP 後端另有更嚴的那一份（`server/src/backend/filter.ts`，連 socket 都擋）。
 
 | 攻擊 | 結果 |
 |---|---|
